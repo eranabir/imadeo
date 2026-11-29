@@ -258,3 +258,15 @@ describe('Trash-aware device backup', () => {
     await expect(backup.excludedBackupIds(base)).rejects.toThrow('selected session changed');
   });
 });
+
+
+describe('local Library exclusions', () => {
+  it('reads saved Trash exclusions without starting a server request', async () => {
+    state.files.set(exclusionsFile, JSON.stringify([{ baseUrl: base, deviceId: state.device, accountId: state.account, ids: ['trashed-photo'] }]));
+    state.request.mockImplementation(() => new Promise(() => {}));
+    expect(await backup.cachedExcludedBackupIds(base)).toEqual(new Set(['trashed-photo']));
+    expect(state.request).not.toHaveBeenCalled();
+    state.account = 'another-account'; state.token = jwt(state.account);
+    expect(await backup.cachedExcludedBackupIds(base)).toEqual(new Set());
+  });
+});

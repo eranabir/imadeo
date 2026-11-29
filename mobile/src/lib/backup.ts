@@ -139,6 +139,16 @@ async function knownExclusions(
   });
 }
 
+/** Read local Trash bookkeeping without contacting the server. */
+export async function cachedExcludedBackupIds(baseUrl: string): Promise<Set<string>> {
+  const generation = sessionGeneration();
+  const accountId = cacheAccountId(await storedToken());
+  const deviceId = await currentDeviceId();
+  const ids = await updateExclusions(baseUrl, deviceId, accountId, () => undefined);
+  if (generation !== sessionGeneration()) throw new Error('The selected session changed.');
+  return ids;
+}
+
 /** Deleted server backups stay hidden until they are explicitly backed up again. */
 export async function excludedBackupIds(baseUrl: string, signal?: AbortSignal): Promise<Set<string>> {
   const generation = sessionGeneration();

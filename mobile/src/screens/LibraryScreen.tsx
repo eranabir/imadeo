@@ -72,6 +72,7 @@ import { isEnabled, onForegroundBackupRequested } from '../lib/autobackup';
 import {
   backupInFlight,
   cancelBackup,
+  cachedExcludedBackupIds,
   excludedBackupIds,
   pendingCount,
   runBackup,
@@ -200,11 +201,16 @@ export function LibraryScreen({ server }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const hidden = await excludedBackupIds(serverUrl);
+      const hidden = await cachedExcludedBackupIds(serverUrl);
       if (version !== libraryVersion.current) return;
       hideExcluded(hidden);
       setIndexReady(true);
       if (indexReady) void nativePhotos.reload();
+      // The device grid is ready before any network work begins.
+      setLoading(false);
+      const syncedHidden = await excludedBackupIds(serverUrl);
+      if (version !== libraryVersion.current) return;
+      hideExcluded(syncedHidden);
       // Both go through the server so a fresh install does not report a phone
       // full of photos as un-backed-up when they are all already there.
       const [nextPending, nextUploaded] = await Promise.all([

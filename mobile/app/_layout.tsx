@@ -13,7 +13,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Opening } from '../src/components/Loading';
 import { resolvedDark, useAppearance } from '../src/lib/preferences';
 import { ConnectScreen } from '../src/screens/ConnectScreen';
-import { ConnectionErrorScreen } from '../src/screens/ConnectionErrorScreen';
 import { ServersScreen } from '../src/screens/ServersScreen';
 import { SignInScreen } from '../src/screens/SignInScreen';
 import {
@@ -83,7 +82,8 @@ export default function RootLayout() {
 }
 
 /**
- * No server means no app, and no session means no library.
+ * Restore the local session and device lock before opening routes.
+ * Server checks run in the background so the device library stays available.
  *
  * Deliberately not a redirect to a `/connect` route: these are not places you
  * navigate to, they are the two states the app can be in before it has
@@ -110,48 +110,17 @@ function Gate() {
     removeServer,
   } = useSession();
   const reachability = useServerReachability();
-  const [verifiedServer, setVerifiedServer] = useState<string | null>(null);
-  const [verificationFailed, setVerificationFailed] = useState(false);
-  const [retrying, setRetrying] = useState(false);
   const [serverEditor, setServerEditor] = useState<'list' | 'edit' | 'add' | null>(null);
-  const justSignedIn = useRef(false);
   const checkedNetwork = useRef(-1);
   const recoveryInFlight = useRef(false);
   const activeServerId = useRef(server?.id);
   activeServerId.current = server?.id;
 
-  // Check the selected server before mounting any route. Signed-in sessions
-  // use an authenticated endpoint so an expired JWT is resolved here, at the
-  // shell, instead of independently by whichever tab happens to load first.
+  // Resolve addresses and validate the saved session without blocking local media.
   useEffect(() => {
-    if (!server) {
-      setVerifiedServer(null);
-      return;
-    }
-
-    // The successful login request already proved this exact address and the
-    // new token. Do not follow it with a root probe plus /users/me before the
-    // first screen can mount.
-    if (signedIn && justSignedIn.current && verifiedServer === server.url) {
-      justSignedIn.current = false;
-      return;
-    }
+    if (!server || !signedIn) return;
 
     let active = true;
-    // An alternate address is another route to the workspace we have already
-    // authenticated, not a different workspace. Keep the mounted native tabs
-    // while that route is checked; tearing the entire navigator down here made
-    // a harmless address update flash the opening screen and reset the tab.
-    if (!signedIn) setVerifiedServer(null);
-    setVerificationFailed(false);
-
-    // A saved server without a token can show its sign-in form immediately.
-    // Connect and Login are themselves the authoritative network checks.
-    if (!signedIn) {
-      markServerReachable();
-      return;
-    }
-
     beginServerCheck();
     const networkChanged = checkedNetwork.current !== networkRevision;
     checkedNetwork.current = networkRevision;
@@ -171,10 +140,6 @@ function Gate() {
       // one round trip. Only scan alternate routes when that address fails.
       try {
         await request(server.url, '/users/me');
-        if (active) {
-          setVerificationFailed(false);
-          setVerifiedServer(server.url);
-        }
         return;
       } catch {
         if (!active) return;
@@ -186,11 +151,9 @@ function Gate() {
         if (address) await activateServerAddress(address);
         else {
           await ping(server.url);
-          if (active) setVerificationFailed(true);
         }
         return;
       }
-      setVerificationFailed(true);
     };
 
     void check();
@@ -211,40 +174,30 @@ function Gate() {
   const retryConnection = async () => {
     if (!server || recoveryInFlight.current) return;
     recoveryInFlight.current = true;
-    setRetrying(true);
-    setVerificationFailed(false);
     const address = await findReachable(server);
     if (activeServerId.current !== server.id) {
       recoveryInFlight.current = false;
-      setRetrying(false);
       return;
     }
     if (!address) {
       await ping(server.url);
-      if (signedIn) setVerificationFailed(true);
-      setRetrying(false);
       recoveryInFlight.current = false;
       return;
     }
     if (address !== server.url) {
       await activateServerAddress(address);
-      setRetrying(false);
       recoveryInFlight.current = false;
       return;
     }
     if (signedIn) {
       try {
         await request(server.url, '/users/me');
-        setVerifiedServer(server.url);
       } catch {
-        // `request` owns the unreachable and expired-session transitions. This
-        // catches other server failures so the shell cannot spin indefinitely.
-        setVerificationFailed(true);
+        // Requests own connection and expired-session transitions.
       }
     } else {
       markServerReachable();
     }
-    setRetrying(false);
     recoveryInFlight.current = false;
   };
 
@@ -297,46 +250,13 @@ function Gate() {
     );
   }
 
-  if (reachability === 'checking' && !verifiedServer) {
-    return (
-      <View style={[fill, styles.centre]}>
-        <Opening />
-      </View>
-    );
-  }
-
-  if (!verifiedServer && (reachability === 'unreachable' || (signedIn && verificationFailed))) {
-    return (
-      <ConnectionErrorScreen
-        server={server}
-        retrying={retrying}
-        onRetry={() => void retryConnection()}
-        onEditServer={() => setServerEditor('edit')}
-        onManageServers={() => setServerEditor('list')}
-      />
-    );
-  }
-
   if (!signedIn) {
     return (
       <SignInScreen
         server={server}
-        onSignedIn={() => {
-          justSignedIn.current = true;
-          setVerificationFailed(false);
-          setVerifiedServer(server.url);
-          signedInNow();
-        }}
+        onSignedIn={signedInNow}
         onBackToServers={() => setServerEditor('list')}
       />
-    );
-  }
-
-  if (!verifiedServer) {
-    return (
-      <View style={[fill, styles.centre]}>
-        <Opening />
-      </View>
     );
   }
 
@@ -356,14 +276,6 @@ function Gate() {
       }}
     />
     </NativeHeaderContext.Provider>
-    {(reachability === 'unreachable' || verificationFailed) && (
-      <View style={StyleSheet.absoluteFill}>
-        <ConnectionErrorScreen server={server} retrying={retrying}
-          onRetry={() => void retryConnection()}
-          onEditServer={() => setServerEditor('edit')}
-          onManageServers={() => setServerEditor('list')} />
-      </View>
-    )}
     </View>
   );
 }
