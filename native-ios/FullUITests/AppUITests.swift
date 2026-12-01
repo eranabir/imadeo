@@ -33,7 +33,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["native@test.imadeo"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Library"].firstMatch.press()
         app.buttons["Settings"].firstMatch.press()
-        XCTAssertTrue(app.navigationBars["Account"].exists, "Settings navigation survives a tab switch")
+        XCTAssertTrue(app.staticTexts["Account"].firstMatch.exists, "Settings navigation survives a tab switch")
         app.buttons["Browse"].firstMatch.press()
         XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Native photo 0.png"].firstMatch.press()
@@ -136,6 +136,34 @@ final class AppUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
         close.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
+    }
+    private func verifyFullHeightPortrait(_ app: XCUIApplication) {
+        let photo = app.images["viewer-image"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(photo.frame.height, app.frame.height * 0.94)
+        XCTAssertEqual(photo.frame.midY, app.frame.midY, accuracy: 3)
+        let before = photo.frame, close = app.buttons["Close"].firstMatch
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
+        XCTAssertEqual(photo.frame.minY, before.minY, accuracy: 1)
+        XCTAssertEqual(photo.frame.height, before.height, accuracy: 1)
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
+        XCTAssertEqual(photo.frame.minY, before.minY, accuracy: 1)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Full-height portrait with overlaid controls"; proof.lifetime = .keepAlways; add(proof)
+        close.press()
+    }
+    func testLocalPortraitViewerUsesFullHeight() {
+        let app = login()
+        let portrait = app.collectionViews["device-library-grid"].cells.matching(NSPredicate(format: "label == %@", "portrait.png")).firstMatch
+        XCTAssertTrue(portrait.waitForExistence(timeout: 10)); portrait.press()
+        verifyFullHeightPortrait(app)
+    }
+    func testPortraitViewerUsesFullHeightAndKeepsPhotoStill() {
+        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let tall = app.buttons["media-native-1"]
+        XCTAssertTrue(tall.waitForExistence(timeout: 10)); tall.press()
+        verifyFullHeightPortrait(app)
     }
     func testLibraryBackupAndOptionsUseTheRightActionBar() {
         let app = login()

@@ -71,8 +71,14 @@ struct RootView: View {
 }
 struct NativeDeviceLibrary: UIViewControllerRepresentable {
     @ObservedObject var store: AppState
-    func makeUIViewController(context: Context) -> UINavigationController { NativeLibraryNavigationController(rootViewController: NativeLibraryViewController(host: store)) }
-    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) { uiViewController.view.tintColor = LibraryTheme.primary }
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let controller = NativeLibraryNavigationController(rootViewController: NativeLibraryViewController(host: store))
+        controller.view.tintColor = LibraryTheme.primary
+        return controller
+    }
+    // Reapplying tint during SwiftUI updates retriggers the native bar's tint propagation.
+    // The dynamic theme color follows trait changes after this one-time installation.
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
     static func dismantleUIViewController(_ controller: UINavigationController, coordinator: ()) { controller.dismiss(animated: false) }
 }
 struct AuthenticationView: View {

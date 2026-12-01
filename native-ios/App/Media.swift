@@ -82,11 +82,11 @@ final class PhotoZoomScrollView: UIScrollView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if zoomScale == 1 {
-            let canvas = bounds.inset(by: UIEdgeInsets(top: safeAreaInsets.top + 68, left: 0, bottom: safeAreaInsets.bottom + 116, right: 0))
+            let canvas = bounds
             if let size = photo.image?.size, size.width > 0, size.height > 0 {
                 let scale = min(canvas.width / size.width, canvas.height / size.height)
                 let fitted = CGSize(width: size.width * scale, height: size.height * scale)
-                photo.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.maxY - fitted.height, width: fitted.width, height: fitted.height)
+                photo.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.midY - fitted.height / 2, width: fitted.width, height: fitted.height)
             } else { photo.frame = canvas }
             contentSize = bounds.size
         }
@@ -151,7 +151,7 @@ struct RemoteMediaPage: View {
     @State private var retry = 0
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
-        if let player = playback.player { InlineVideo(player: player, onTap: onTap).padding(.top, 68).padding(.bottom, 116) }
+        if let player = playback.player { InlineVideo(player: player, onTap: onTap) }
         else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }

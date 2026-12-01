@@ -44,7 +44,7 @@ struct ServerViewer: View {
     private var date: Date? { current.flatMap { ISO8601DateFormatter().date(from: $0["localDateTime"].text) ?? ISO8601DateFormatter().date(from: $0["createdAt"].text) } }
     var body: some View {
         ZStack {
-            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation(.easeInOut(duration: 0.2)) { chromeHidden.toggle() } }, onVideo: { chromeHidden = false }).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("photo-viewer-canvas")
+            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation(.easeInOut(duration: 0.2)) { chromeHidden.toggle() } }, onVideo: { chromeHidden = false }).frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea(.container, edges: .vertical).accessibilityIdentifier("photo-viewer-canvas")
             VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button("Close", systemImage: "chevron.left") { dismiss() }.labelStyle(.iconOnly).viewerControl()
@@ -132,7 +132,7 @@ struct NativeRemotePager: UIViewControllerRepresentable {
 }
 @MainActor final class IndexedPage: UIHostingController<RemoteHostPage> {
     let index: Int
-    init(index: Int, data: RemotePages, onTap: @escaping () -> Void) { self.index = index; super.init(rootView: RemoteHostPage(data: data, index: index, onTap: onTap)) }
+    init(index: Int, data: RemotePages, onTap: @escaping () -> Void) { self.index = index; super.init(rootView: RemoteHostPage(data: data, index: index, onTap: onTap)); safeAreaRegions = [] }
     @MainActor required dynamic init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 struct RemoteHostPage: View {
