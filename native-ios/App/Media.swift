@@ -74,20 +74,32 @@ enum MediaExport {
     }
     static func clean(_ files: [URL]) { for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
 }
+/** Layout follows the pager's final bounds, including rotation and hiding viewer chrome. */
+final class PhotoZoomScrollView: UIScrollView {
+    let photo = UIImageView()
+    override init(frame: CGRect) { super.init(frame: frame); photo.contentMode = .scaleAspectFit; addSubview(photo); photo.isAccessibilityElement = true; photo.accessibilityLabel = "Photo"; photo.accessibilityIdentifier = "viewer-image" }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if zoomScale == 1 { photo.frame = bounds; contentSize = bounds.size }
+    }
+}
 struct ZoomImage: UIViewRepresentable {
     let image: UIImage
+    var onTap: (() -> Void)?
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIView(context: Context) -> UIScrollView {
-        let scroll = UIScrollView(); scroll.delegate = context.coordinator; scroll.minimumZoomScale = 1; scroll.maximumZoomScale = 5
+    func makeUIView(context: Context) -> PhotoZoomScrollView {
+        let scroll = PhotoZoomScrollView(); scroll.delegate = context.coordinator; scroll.minimumZoomScale = 1; scroll.maximumZoomScale = 5
         scroll.contentInsetAdjustmentBehavior = .never; scroll.showsHorizontalScrollIndicator = false; scroll.showsVerticalScrollIndicator = false
-        let view = context.coordinator.image; view.contentMode = .scaleAspectFit; scroll.addSubview(view)
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:))); tap.numberOfTapsRequired = 2; scroll.addGestureRecognizer(tap)
+        let double = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:))); double.numberOfTapsRequired = 2; scroll.addGestureRecognizer(double)
+        let single = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.singleTap)); single.require(toFail: double); scroll.addGestureRecognizer(single)
         return scroll
     }
-    func updateUIView(_ scroll: UIScrollView, context: Context) { context.coordinator.image.image = image; if scroll.zoomScale == 1 { context.coordinator.image.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size }; DispatchQueue.main.async { if scroll.zoomScale == 1 { context.coordinator.image.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size } } }
+    func updateUIView(_ scroll: PhotoZoomScrollView, context: Context) { scroll.photo.image = image; context.coordinator.onTap = onTap; scroll.setNeedsLayout() }
     final class Coordinator: NSObject, UIScrollViewDelegate {
-        let image = UIImageView()
-        func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+        var onTap: (() -> Void)?
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { (scrollView as? PhotoZoomScrollView)?.photo }
+        @objc func singleTap() { onTap?() }
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) { guard let scroll = gesture.view as? UIScrollView else { return }; scroll.setZoomScale(scroll.zoomScale > 1 ? 1 : 2.5, animated: !UIAccessibility.isReduceMotionEnabled) }
     }
 }
@@ -123,6 +135,7 @@ struct ZoomImage: UIViewRepresentable {
 struct RemoteMediaPage: View {
     let item: Item
     let active: Bool
+    var onTap: (() -> Void)?
     @EnvironmentObject var store: AppState
     @State private var image: UIImage?
     @StateObject private var playback = NativePlayback()
@@ -131,7 +144,7 @@ struct RemoteMediaPage: View {
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
         if let player = playback.player { VideoPlayer(player: player) }
-        else if let image { ZoomImage(image: image) }
+        else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }
     }.task(id: "\(item.id)-\(retry)") {

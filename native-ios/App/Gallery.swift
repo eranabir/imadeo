@@ -106,6 +106,7 @@ struct AssetActions: View {
     @EnvironmentObject var store: AppState
     let items: [Item]
     var subjectID: String?
+    var viewer = false
     @State private var panel: AssetPanel?
     @State private var copy = false
     @State private var trash = false
@@ -136,7 +137,7 @@ struct AssetActions: View {
                 _ = try await store.api.json("/people-and-pets/\(subjectID)/detach", method: "POST", fields: ["faceIds": .strings(faces)]); store.libraryChanged()
             } } }
             Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = true }
-        } label: { Label(exporting ? "Preparing originals…" : "Photo actions", systemImage: "ellipsis.circle") }.disabled(items.isEmpty || exporting)
+        } label: { Label(exporting ? "Preparing originals…" : "Photo actions", systemImage: viewer ? "ellipsis" : "ellipsis.circle") }.disabled(items.isEmpty || exporting)
         .confirmationDialog("Move \(items.count) items to Trash?", isPresented: $trash) { Button("Move to Trash", role: .destructive) { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": ids]); store.libraryChanged() } } } message: { Text("They can be recovered for 30 days.") }
         .sheet(item: $panel) { kind in sheet(kind) }
         .sheet(item: $activity, onDismiss: { if let activity { MediaExport.clean(activity.files) }; activity = nil }) { ShareActivity(files: $0.files) }

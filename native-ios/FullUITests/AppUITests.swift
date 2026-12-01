@@ -84,6 +84,46 @@ final class AppUITests: XCTestCase {
             let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = title + " light"; attachment.lifetime = .keepAlways; add(attachment)
         }
     }
+    func testPhotosStyleLocalAndServerViewer() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = login()
+        for local in [true, false] {
+            if local { app.collectionViews["device-library-grid"].cells.firstMatch.press() }
+            else { app.buttons["Browse"].firstMatch.press(); app.buttons["Native photo 0.png"].firstMatch.press() }
+            let close = app.buttons["Close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            let more = app.buttons["Photo actions"].firstMatch
+            let share = app.buttons["Share original"].firstMatch
+            let details = app.buttons["Details"].firstMatch
+            let remove = app.buttons[local ? "Remove from this phone" : "Move to Trash"].firstMatch
+            XCTAssertTrue(more.exists); XCTAssertTrue(share.exists); XCTAssertTrue(details.exists); XCTAssertTrue(remove.exists)
+            XCTAssertLessThan(close.frame.maxX, more.frame.minX)
+            XCTAssertEqual(close.frame.midY, more.frame.midY, accuracy: 4)
+            XCTAssertGreaterThan(share.frame.minY, close.frame.maxY + 150)
+            XCTAssertEqual(share.frame.midY, details.frame.midY, accuracy: 4)
+            XCTAssertEqual(share.frame.midY, remove.frame.midY, accuracy: 4)
+            XCTAssertLessThan(share.frame.maxX, details.frame.minX)
+            XCTAssertLessThan(details.frame.maxX, remove.frame.minX)
+            if !local { let image = app.images["viewer-image"]; XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 150); XCTAssertGreaterThan(image.frame.width, 150); print("SERVER_IMAGE_BOUNDS", image.frame); let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Server before chrome animation"; proof.lifetime = .keepAlways; add(proof) }
+            let canvas = app.otherElements["photo-viewer-canvas"]
+            XCTAssertTrue(canvas.exists)
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
+            if !local {
+                details.press()
+                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+                app.buttons["Done"].press()
+                XCTAssertTrue(more.waitForExistence(timeout: 5))
+            }
+            let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = local ? "Local Photos-style viewer" : "Server Photos-style viewer"; attachment.lifetime = .keepAlways; add(attachment)
+            more.press()
+            XCTAssertTrue(app.buttons[local ? "Back up now" : "Add to Favorites"].firstMatch.waitForExistence(timeout: 5))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            close.press()
+        }
+    }
     func testRestoredSectionControlsAndViewerGeometry() {
         let app = login()
         let grid = app.collectionViews["device-library-grid"]
@@ -109,7 +149,8 @@ final class AppUITests: XCTestCase {
         let canvas = app.otherElements["photo-viewer-canvas"]
         XCTAssertTrue(canvas.exists)
         XCTAssertLessThan(strip.frame.height, canvas.frame.height * 0.3)
-        XCTAssertGreaterThanOrEqual(strip.frame.minY, canvas.frame.maxY - 40)
+        XCTAssertLessThanOrEqual(strip.frame.maxY, canvas.frame.maxY + 1)
+        XCTAssertGreaterThan(strip.frame.minY, canvas.frame.midY)
         XCTAssertTrue(app.buttons["Share original"].exists)
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; add(attachment)
     }

@@ -132,3 +132,17 @@ absence of Expo/React Native frameworks and JavaScript, and Apple processing
 without validation errors. This native beta changes no server schema. If login,
 backup integrity or private-media access regresses, stop distributing this build
 and select the previous 1.0.1 (128) TestFlight build while investigating.
+
+### Photos-style viewer chrome
+
+Local and server viewers use a centered date/time glass pill, separate back and
+menu circles, a compact thumbnail scrubber, and separate Share / tools / Trash
+glass groups at the safe bottom edge. On iOS 26+ these are real `UIGlassEffect`,
+`UIButton.Configuration.glass` and SwiftUI `glassEffect` controls; earlier iOS
+versions use the native material fallback. Selection in the scrubber indicates
+the current photo, without the Library's multi-select checkmark. Existing backup,
+sharing, metadata, album/folder, privacy and deletion actions remain accessible.
+Single tap fades the chrome away; double tap zooms.
+`PhotoZoomScrollView` sizes the image on layout, including pager transitions,
+rotation and the expanded canvas. The viewer UI test checks local/server action
+placement, rendered image bounds, menu access and hiding/restoring chrome.
