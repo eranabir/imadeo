@@ -137,6 +137,28 @@ final class AppUITests: XCTestCase {
         close.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
     }
+    func testBrowseOptionsStayInRightRailWithRoomForSectionTabs() {
+        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let photo = app.buttons["media-native-0"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        let options = app.buttons["Photo options"].firstMatch
+        XCTAssertGreaterThan(options.frame.minX, app.frame.maxX * 0.8, "Options belong in the right-side action bar")
+        let before = options.frame
+        photo.press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(options.frame.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(options.frame.minY, before.minY, accuracy: 1)
+        app.buttons["Done"].firstMatch.press()
+        let tabs = ["Photos", "Folders", "Albums", "Places", "Sharing"].map { app.buttons["browse-" + $0] }
+        for i in 1..<tabs.count { XCTAssertGreaterThanOrEqual(tabs[i].frame.midX - tabs[i-1].frame.midX, 60) }
+        app.buttons["browse-Folders"].press()
+        let folderOptions = app.buttons["Options"].firstMatch
+        XCTAssertTrue(folderOptions.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(folderOptions.frame.minX, app.frame.maxX * 0.8)
+        XCTAssertFalse(app.buttons["Folder and album options"].exists)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Right-side menu and spacious section tabs"; proof.lifetime = .keepAlways; add(proof)
+        folderOptions.press(); XCTAssertTrue(app.buttons["Folders and albums"].waitForExistence(timeout: 5))
+    }
     func testMixedAspectPhotosRemainSelectableAcrossTheirTiles() {
         let app = login(); app.buttons["Browse"].firstMatch.press()
         let wide = app.buttons["media-native-0"], tall = app.buttons["media-native-1"]

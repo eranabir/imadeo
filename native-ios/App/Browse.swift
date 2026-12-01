@@ -5,7 +5,7 @@ struct BrowseView: View {
     @State private var shelf = "Photos"
     var body: some View {
         VStack(spacing: 0) {
-            PageSections(options: [PageSectionOption(id: "Photos", label: "Photos", symbol: "photo.stack"), .init(id: "Folders", label: "Folders", symbol: "folder"), .init(id: "Albums", label: "Albums", symbol: "square.grid.2x2"), .init(id: "Places", label: "Places", symbol: "mappin.and.ellipse"), .init(id: "Sharing", label: "Sharing", symbol: "square.and.arrow.up")], selection: $shelf).padding(.horizontal, 16).padding(.vertical, 12)
+            PageSections(options: [PageSectionOption(id: "Photos", label: "Photos", symbol: "photo.stack"), .init(id: "Folders", label: "Folders", symbol: "folder"), .init(id: "Albums", label: "Albums", symbol: "square.grid.2x2"), .init(id: "Places", label: "Places", symbol: "mappin.and.ellipse"), .init(id: "Sharing", label: "Sharing", symbol: "square.and.arrow.up")], selection: $shelf).padding(.horizontal, 4).padding(.vertical, 20)
             switch shelf {
             case "Photos": GalleryView(title: "Browse", path: "/assets")
             case "Folders": FolderView()

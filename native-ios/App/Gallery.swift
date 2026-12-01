@@ -80,19 +80,20 @@ struct GalleryView: View {
                     HStack(spacing: 12) {
                         PageTitle(title: selecting ? "\(selected.count) selected" : title)
                         if selecting { Button("Done") { selecting = false; selected.removeAll() }.frame(height: 44) }
-                        Menu {
-                            if selecting && !selected.isEmpty { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID); Divider() }
-                            Group {
-                                Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
-                                Divider()
-                                Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
-                                Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
-                                if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
-                            }.labelStyle(.titleAndIcon)
-                            if let additionalOptions { Divider(); additionalOptions }
-                        } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).viewerGlass(corner: LibraryTheme.radiusPill) }
-                        .accessibilityLabel(additionalOptions == nil ? "Photo options" : "Options")
                     }.frame(width: headerWidth).buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
+                }
+                ToolbarItem(placement: .primaryAction) { Menu {
+                    if selecting && !selected.isEmpty { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID); Divider() }
+                    Group {
+                        Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+                        Divider()
+                        Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
+                        Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
+                        if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
+                    }.labelStyle(.titleAndIcon)
+                    if let additionalOptions { Divider(); additionalOptions }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel(additionalOptions == nil ? "Photo options" : "Options")
                 }
             }
             .refreshable { await load(reset: true); await onRefresh?() }.task(id: identity) { await load(reset: true) }
