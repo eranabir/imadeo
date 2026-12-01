@@ -137,6 +137,24 @@ final class AppUITests: XCTestCase {
         close.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
     }
+    func testLibraryBackupAndOptionsUseTheRightActionBar() {
+        let app = login()
+        let backup = app.buttons["Back up"].firstMatch, options = app.buttons["Library options"].firstMatch
+        XCTAssertTrue(backup.waitForExistence(timeout: 10)); XCTAssertTrue(options.exists)
+        XCTAssertGreaterThan(backup.frame.minX, app.frame.maxX * 0.8)
+        XCTAssertGreaterThan(options.frame.minX, app.frame.maxX * 0.8)
+        let before = options.frame
+        let grid = app.collectionViews["device-library-grid"]
+        XCTAssertTrue(grid.cells.firstMatch.waitForExistence(timeout: 10))
+        grid.cells.firstMatch.press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["Done selecting"].waitForExistence(timeout: 5))
+        XCTAssertEqual(options.frame.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(grid.cells.firstMatch.value as? String, "Selected")
+        XCTAssertTrue(backup.isEnabled)
+        app.buttons["Done selecting"].press()
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Library backup and options in the right-side action bar"; proof.lifetime = .keepAlways; add(proof)
+        options.press(); XCTAssertTrue(app.buttons["Date"].waitForExistence(timeout: 5))
+    }
     func testBrowseOptionsStayInRightRailWithRoomForSectionTabs() {
         let app = login(); app.buttons["Browse"].firstMatch.press()
         let photo = app.buttons["media-native-0"]

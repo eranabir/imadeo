@@ -33,7 +33,7 @@ import PhotosUI
     deinit { if observed { PHPhotoLibrary.shared().unregisterChangeObserver(self) } }
 
     public override func viewDidLoad() {
-        super.viewDidLoad(); list = false; title = "Library"; view.backgroundColor = LibraryTheme.bg
+        super.viewDidLoad(); list = false; title = ""; view.backgroundColor = LibraryTheme.bg
         let layout = UICollectionViewFlowLayout(); layout.minimumInteritemSpacing = 2; layout.minimumLineSpacing = 2
         collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collection.backgroundColor = LibraryTheme.bg; collection.delegate = self
@@ -77,7 +77,7 @@ import PhotosUI
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: Notification.Name("imadeo.native.libraryChanged"), object: nil)
         updateActions(); reload()
     }
-    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); refreshCells() }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(false, animated: false); refreshCells() }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = collection.bounds.width - collection.adjustedContentInset.left - collection.adjustedContentInset.right
@@ -136,16 +136,12 @@ import PhotosUI
         }
         let backup = UIBarButtonItem(image: UIImage(systemName: "icloud.and.arrow.up"), primaryAction: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
         backup.accessibilityLabel = "Back up"; backup.isEnabled = !selecting || !selected.isEmpty
-        let backupAction = UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) }
-        let send = selecting
-            ? LibraryPageHeader.textButton("Back up (\(selected.count))", label: "Back up", action: backupAction)
-            : LibraryPageHeader.button("icloud.and.arrow.up", label: "Back up", action: backupAction)
-        send.isEnabled = !selecting || !selected.isEmpty
-        let options = LibraryPageHeader.button("ellipsis", label: "Library options", menu: UIMenu(children: menu))
-        let selection = LibraryPageHeader.textButton(selecting ? "Done" : "Select", label: selecting ? "Done selecting" : "Select photos", action: select)
-        var buttons = selecting ? [selection, send, options] : [send, options]
-        if host.canDismiss { buttons.insert(LibraryPageHeader.button("xmark", label: "Close", action: UIAction { [weak self] _ in self?.host.dismissLibrary() }), at: 0) }
-        header.setActions(buttons)
+        let options = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: menu))
+        options.accessibilityLabel = "Library options"
+        var actions = [options, backup]
+        if selecting { actions.append(UIBarButtonItem(title: "Done", primaryAction: select)); actions.last?.accessibilityLabel = "Done selecting" }
+        navigationItem.rightBarButtonItems = actions
+        header.setActions([])
         if selecting && !selected.isEmpty {
             toolbarItems = [UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.shareSelected() }), .flexibleSpace(), UIBarButtonItem(systemItem: .trash, primaryAction: UIAction { [weak self] _ in self?.deleteSelected() })]
         } else { toolbarItems = nil }
