@@ -11,14 +11,14 @@ migration history. The old `ImadeoNativePrototype` scheme is only a test fixture
 
 The root follows Triplogy's native tab pattern: automatic system TabView,
 never minimizing the bar on supported systems, independent navigation stacks
-and a native accent. Library, Browse, Search, People & Pets and Settings retain
+and a native accent. Library, Search, Browse, People & Pets and Settings retain
 their navigation state while switching. Account/server boundaries recreate the
 shell; private-vault expiry resets protected Settings navigation.
 
 The local Library opens from persisted credentials without a server request.
 PhotoKit reads metadata off the main thread, indexes all authorized photos and
 videos, and requests only visible thumbnails. Limited access, Settings recovery,
-live library updates, grid/list, date/name/type ordering, day and multiple
+live library updates, a photo grid, date/name/type ordering, day and multiple
 selection are supported. UIKit owns safe areas and toolbars, including the
 viewer action controls that previously overlapped the system status column.
 Local and remote viewers use bounded UIPageViewControllers, native photo zoom,
@@ -76,8 +76,8 @@ Exported temporary originals are deleted when sharing completes or is dismissed.
 | Collections | Paging, date/name/type ordering, grid/list, day/multiple photo selection, multiple container deletion |
 | Containers | Create, rename, move, share, lock/unlock, recoverable deletion; root destinations |
 | Media actions | Favorite, archive, rename, rotate, lock, Trash, move/copy to album/folder, share with users, export/save originals, metadata |
-| Search | Semantic content, filename, subject and city/place search, matching folders/albums, indexing status |
-| People & pets | Kind/name filtering, named/unnamed subjects, creation, renaming, kind correction, galleries, assignment/reassignment and detachment |
+| Search | Semantic content, filename, subject and city/place search, matching folders/albums |
+| People & pets | Kind/name filtering, named/unnamed subjects, renaming, kind correction, galleries, assignment/reassignment and detachment |
 | Locked | Vault status, setup/unlock/lock, protected media/folders/albums, grant expiry and relock |
 | Account | Identity, quota/storage/free space, password change, sign-out, deletion preview and grace receipt, successor and server-lockout checks |
 | Preferences | System/light/dark, grid/list, video autoplay, automatic backup, photo/video cellular rules, biometric login |
@@ -147,7 +147,7 @@ Single tap fades the chrome away; double tap zooms.
 rotation and the expanded canvas. The viewer UI test checks local/server action
 placement, rendered image bounds, menu access and hiding/restoring chrome.
 
-The Library and server timelines expose Select/Done directly in their headers.
+The Library and server timelines enter selection by holding a photo; Done appears only while selecting.
 Selection mode shows an empty or checked circle on every photo and keeps bulk
 backup, sharing and deletion available. Full-width date headings are replaced by
 a floating glass date badge: hidden at the initial scroll position, persistent
@@ -194,3 +194,13 @@ changing the canvas. New subjects use a Name field and Person/Pet picker.
 Manage Servers exposes an Edit pencil beside each saved server. Simulator
 regressions cover saving server edits, typed subject creation, direct folder
 and album media, equal cards, compact rows, and local/remote video chrome.
+
+### Mobile layout refinement (build 137)
+
+Page titles share a leading, 30-point bold treatment across native UIKit and
+SwiftUI screens. Library uses a grid without a view-mode or selection menu item.
+Search is the second main tab; mode/kind filters precede their search fields.
+Subject creation and search indexing counts are hidden. Connection failures use
+a themed card with a connection icon, explanation and retry button. Both photo
+viewers fit media above the bottom controls and align shorter images downward;
+chrome visibility does not move the photo.

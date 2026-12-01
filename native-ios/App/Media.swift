@@ -81,7 +81,15 @@ final class PhotoZoomScrollView: UIScrollView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layoutSubviews() {
         super.layoutSubviews()
-        if zoomScale == 1 { photo.frame = bounds; contentSize = bounds.size }
+        if zoomScale == 1 {
+            let canvas = bounds.inset(by: UIEdgeInsets(top: safeAreaInsets.top + 68, left: 0, bottom: safeAreaInsets.bottom + 116, right: 0))
+            if let size = photo.image?.size, size.width > 0, size.height > 0 {
+                let scale = min(canvas.width / size.width, canvas.height / size.height)
+                let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+                photo.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.maxY - fitted.height, width: fitted.width, height: fitted.height)
+            } else { photo.frame = canvas }
+            contentSize = bounds.size
+        }
     }
 }
 struct ZoomImage: UIViewRepresentable {
@@ -169,7 +177,7 @@ struct AssetDetails: View {
         ForEach([("originalFileName", "Filename"), ("type", "Type"), ("localDateTime", "Taken"), ("createdAt", "Uploaded"), ("duration", "Duration"), ("city", "City"), ("country", "Country"), ("visibility", "Visibility")], id: \.0) { key, title in if !value[key].text.isEmpty { LabeledContent(title, value: value[key].text) } }
         let exif = value["exifInfo"]
         ForEach([("make", "Camera make"), ("model", "Camera model"), ("lensModel", "Lens"), ("iso", "ISO"), ("fNumber", "Aperture"), ("exposureTime", "Exposure"), ("focalLength", "Focal length"), ("exifImageWidth", "Width"), ("exifImageHeight", "Height"), ("fileSizeInByte", "File size")], id: \.0) { key, title in if !exif[key].text.isEmpty { LabeledContent(title, value: exif[key].text) } }
-    }.imadeoPage().navigationTitle("Details").task { value = (try? await store.api.json("/assets/\(item.id)")) ?? item.value } }
+    }.imadeoPage().imadeoTitle("Details").task { value = (try? await store.api.json("/assets/\(item.id)")) ?? item.value } }
 }
 
 struct InlineVideo: UIViewControllerRepresentable {

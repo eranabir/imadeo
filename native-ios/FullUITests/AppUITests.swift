@@ -93,8 +93,8 @@ final class AppUITests: XCTestCase {
         let app = login()
         let grid = app.collectionViews["device-library-grid"]
         XCTAssertTrue(grid.cells.element(boundBy: 1).waitForExistence(timeout: 10))
-        app.buttons["Select photos"].firstMatch.press()
-        grid.cells.element(boundBy: 0).press(); grid.cells.element(boundBy: 1).press()
+        grid.cells.element(boundBy: 0).press(forDuration: 0.7)
+        grid.cells.element(boundBy: 1).press()
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
         app.buttons["Back up"].firstMatch.press()
         XCTAssertTrue(app.staticTexts["2 items backed up."].waitForExistence(timeout: 30))
@@ -145,7 +145,8 @@ final class AppUITests: XCTestCase {
         XCTAssertLessThanOrEqual(options.frame.maxX, app.scrollViews["server-photo-grid"].frame.maxX + 1, "Options must stay in the page header, outside the system rail")
         XCTAssertLessThan(options.frame.maxY, wide.frame.minY)
         let menuFrame = options.frame
-        app.buttons["Select photos"].firstMatch.press()
+        wide.press(forDuration: 0.7)
+        wide.tap()
         XCTAssertEqual(options.frame.maxX, menuFrame.maxX, accuracy: 1)
         XCTAssertEqual(options.frame.minY, menuFrame.minY, accuracy: 1)
         for photo in [wide, tall] {
@@ -179,23 +180,11 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit " + expectedName].waitForExistence(timeout: 10))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Visible server edit control"; proof.lifetime = .keepAlways; add(proof)
     }
-    func testCreatePersonOrPetUsesTypedPicker() {
-        let app = login(); app.buttons["People & Pets"].firstMatch.press(); app.buttons["Create"].firstMatch.press()
-        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Save"].isEnabled)
-        XCTAssertFalse(app.textFields["PERSON or PET"].exists)
-        app.buttons["Pet"].press()
-        app.textFields["Name"].tap(); app.textFields["Name"].typeText("Enzo")
-        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Human-readable person or pet editor"; proof.lifetime = .keepAlways; add(proof)
-        app.buttons["Save"].press()
-        XCTAssertTrue(app.buttons["Create"].firstMatch.waitForExistence(timeout: 5))
-        let payload = expectation(description: "Pet enum is selected by the picker")
-        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/__events")!) { data, _, _ in
-            let events = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
-            let body = events.last { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/people-and-pets" }?["body"] as? [String: Any]
-            XCTAssertEqual(body?["name"] as? String, "Enzo"); XCTAssertEqual(body?["kind"] as? String, "PET"); payload.fulfill()
-        }.resume()
-        wait(for: [payload], timeout: 5)
+    func testSubjectsPutSearchBelowFiltersWithoutCreation() {
+        let app = login(); app.buttons["People & Pets"].firstMatch.press()
+        XCTAssertTrue(app.textFields["Search"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Create"].exists)
+        XCTAssertGreaterThan(app.textFields["Search"].frame.minY, app.buttons["browse-All"].frame.minY)
     }
     func testFoldersAndAlbumsShowMediaWithUniformCards() {
         let app = login(); app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Folders"].press()
@@ -281,7 +270,7 @@ final class AppUITests: XCTestCase {
         grid.swipeUp()
         XCTAssertTrue(badge.waitForExistence(timeout: 5))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Floating Library date badge"; proof.lifetime = .keepAlways; add(proof)
-        app.buttons["Select photos"].firstMatch.press()
+        grid.cells.firstMatch.press(forDuration: 0.7)
         badge.press()
         XCTAssertTrue(app.buttons["Back up"].firstMatch.isEnabled)
         app.buttons["Done selecting"].firstMatch.press()
@@ -291,32 +280,24 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(badge.exists)
         serverGrid.swipeUp()
         XCTAssertTrue(badge.waitForExistence(timeout: 5))
-        app.buttons["Select photos"].firstMatch.press()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "media-")).firstMatch.press(forDuration: 0.7)
         XCTAssertTrue(badge.exists)
         let serverProof = XCTAttachment(screenshot: app.screenshot()); serverProof.name = "Floating server date badge with selection"; serverProof.lifetime = .keepAlways; add(serverProof)
     }
-    func testLibraryHasVisiblePhotoSelection() {
+    func testLibrarySelectsByHoldingWithoutExtraControls() {
         let app = login()
         let grid = app.collectionViews["device-library-grid"]
         XCTAssertTrue(grid.cells.firstMatch.waitForExistence(timeout: 10))
-        let select = app.buttons["Select photos"].firstMatch
-        XCTAssertTrue(select.isHittable, "Selection must be visible without opening the options menu")
-        select.press()
-        let done = app.buttons["Done selecting"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Back up"].firstMatch.isEnabled)
-        grid.cells.element(boundBy: 0).press()
-        XCTAssertEqual(grid.cells.element(boundBy: 0).value as? String, "Selected")
-        XCTAssertTrue(app.buttons["Back up"].firstMatch.isEnabled)
+        XCTAssertFalse(app.buttons["Select photos"].exists)
+        grid.cells.firstMatch.press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["Done selecting"].waitForExistence(timeout: 5))
+        XCTAssertEqual(grid.cells.firstMatch.value as? String, "Selected")
         grid.cells.element(boundBy: 1).press()
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
-        XCTAssertFalse(app.buttons["Photo actions"].exists, "Selecting must not open the viewer")
-        grid.cells.element(boundBy: 0).press()
-        XCTAssertNotEqual(grid.cells.element(boundBy: 0).value as? String, "Selected")
-        done.press()
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["1 selected"].exists)
-        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Visible Library Select control"; proof.lifetime = .keepAlways; add(proof)
+        app.buttons["Done selecting"].press()
+        app.buttons["Library options"].press()
+        XCTAssertFalse(app.buttons["Show as list"].exists)
+        XCTAssertFalse(app.buttons["Select photos"].exists)
     }
     func testPhotosStyleLocalAndServerViewer() {
         XCUIDevice.shared.orientation = .portrait
@@ -338,7 +319,7 @@ final class AppUITests: XCTestCase {
             XCTAssertEqual(share.frame.midY, remove.frame.midY, accuracy: 4)
             XCTAssertLessThan(share.frame.maxX, details.frame.minX)
             XCTAssertLessThan(details.frame.maxX, remove.frame.minX)
-            if !local { let image = app.images["viewer-image"]; XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 150); XCTAssertGreaterThan(image.frame.width, 150); print("SERVER_IMAGE_BOUNDS", image.frame); let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Server before chrome animation"; proof.lifetime = .keepAlways; add(proof) }
+            if !local { let image = app.images["viewer-image"]; XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 50); XCTAssertGreaterThan(image.frame.width, 150); XCTAssertGreaterThan(image.frame.midY, app.frame.midY); XCTAssertLessThanOrEqual(image.frame.maxY, share.frame.minY); print("SERVER_IMAGE_BOUNDS", image.frame); let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Server before chrome animation"; proof.lifetime = .keepAlways; add(proof) }
             let canvas = app.otherElements["photo-viewer-canvas"]
             XCTAssertTrue(canvas.exists)
             let originalImage = app.images["viewer-image"].frame

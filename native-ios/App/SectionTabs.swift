@@ -134,3 +134,38 @@ struct PageSearchField: View {
         if !text.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly) }
     }.padding(12).background(Color(uiColor: LibraryTheme.surface)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }.padding(.horizontal, 16).padding(.vertical, 8) }
 }
+
+struct PageError: View {
+    let message: String
+    let retry: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "wifi.exclamationmark").font(.title2).foregroundStyle(Color(uiColor: LibraryTheme.danger))
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Connection unavailable").font(.headline)
+                Text(message).font(.subheadline).foregroundStyle(Color(uiColor: LibraryTheme.muted))
+                Button("Try again", systemImage: "arrow.clockwise", action: retry).buttonStyle(.bordered)
+            }
+            Spacer(minLength: 0)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: LibraryTheme.surface), in: RoundedRectangle(cornerRadius: LibraryTheme.radiusLg))
+            .overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusLg).stroke(Color(uiColor: LibraryTheme.border)) }
+            .padding(16)
+    }
+}
+
+struct PageTitle: View {
+    let title: String
+    var body: some View {
+        Text(title).font(.system(size: 30, weight: .bold)).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Color(uiColor: LibraryTheme.text))
+    }
+}
+extension View {
+    func imadeoTitle(_ title: String) -> some View {
+        navigationTitle(title).toolbar {
+            ToolbarItem(placement: .principal) { PageTitle(title: title) }
+        }
+    }
+}

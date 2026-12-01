@@ -33,10 +33,11 @@ import PhotosUI
     deinit { if observed { PHPhotoLibrary.shared().unregisterChangeObserver(self) } }
 
     public override func viewDidLoad() {
-        super.viewDidLoad(); list = host.preferredListView ?? false; title = "Library"; view.backgroundColor = LibraryTheme.bg
+        super.viewDidLoad(); list = false; title = "Library"; view.backgroundColor = LibraryTheme.bg
         let layout = UICollectionViewFlowLayout(); layout.minimumInteritemSpacing = 2; layout.minimumLineSpacing = 2
         collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collection.backgroundColor = LibraryTheme.bg; collection.delegate = self
+        collection.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(beginSelection(_:))))
         collection.contentInsetAdjustmentBehavior = .never
         layout.sectionInsetReference = .fromContentInset
         collection.register(NativePhotoCell.self, forCellWithReuseIdentifier: NativePhotoCell.reuseID)
@@ -76,7 +77,7 @@ import PhotosUI
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: Notification.Name("imadeo.native.libraryChanged"), object: nil)
         updateActions(); reload()
     }
-    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); if let preferred = host.preferredListView, preferred != list { list = preferred; collection.collectionViewLayout.invalidateLayout(); updateActions() }; refreshCells() }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); refreshCells() }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = collection.bounds.width - collection.adjustedContentInset.left - collection.adjustedContentInset.right
@@ -128,9 +129,8 @@ import PhotosUI
         navigationItem.leftBarButtonItem = host.canDismiss ? UIBarButtonItem(title: "Close", primaryAction: UIAction { [weak self] _ in self?.host.dismissLibrary() }) : nil
         let sorts = LibrarySort.allCases.map { value in UIAction(title: value.title, image: UIImage(systemName: value == .date ? "calendar" : value == .name ? "textformat.abc" : "square.stack.3d.up"), state: sort == value ? .on : .off) { [weak self] _ in self?.sort = value; self?.reload() } }
         let order = UIAction(title: ascending ? "Descending" : "Ascending", image: UIImage(systemName: "arrow.up.arrow.down")) { [weak self] _ in guard let self else { return }; self.ascending.toggle(); self.reload() }
-        let viewMode = UIAction(title: list ? "Show as grid" : "Show as list", image: UIImage(systemName: list ? "square.grid.2x2" : "list.bullet")) { [weak self] _ in guard let self else { return }; self.list.toggle(); self.host.setListView(self.list); self.collection.collectionViewLayout.invalidateLayout(); self.refreshCells(); self.updateActions() }
         let select = UIAction(title: selecting ? "Done selecting" : "Select photos", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in guard let self else { return }; self.selecting.toggle(); self.selected.removeAll(); self.updateActions(); self.refreshCells() }
-        var menu = sorts + [order, viewMode, select]
+        var menu = sorts + [order]
         if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited {
             menu.append(UIAction(title: "Choose accessible photos") { [weak self] _ in if let self { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: self) } })
         }
@@ -143,7 +143,7 @@ import PhotosUI
         send.isEnabled = !selecting || !selected.isEmpty
         let options = LibraryPageHeader.button("ellipsis", label: "Library options", menu: UIMenu(children: menu))
         let selection = LibraryPageHeader.textButton(selecting ? "Done" : "Select", label: selecting ? "Done selecting" : "Select photos", action: select)
-        var buttons = [selection, send, options]
+        var buttons = selecting ? [selection, send, options] : [send, options]
         if host.canDismiss { buttons.insert(LibraryPageHeader.button("xmark", label: "Close", action: UIAction { [weak self] _ in self?.host.dismissLibrary() }), at: 0) }
         header.setActions(buttons)
         if selecting && !selected.isEmpty {
@@ -188,6 +188,14 @@ import PhotosUI
         let viewer = NativePhotoViewer(assets: assets, start: start, host: host)
         let navigation = NativeLibraryNavigationController(rootViewController: viewer); navigation.modalPresentationStyle = .fullScreen
         present(navigation, animated: true)
+    }
+    @objc private func beginSelection(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began,
+              let path = collection.indexPathForItem(at: gesture.location(in: collection)),
+              let id = data.itemIdentifier(for: path) else { return }
+        selecting = true; selected.insert(id)
+        UISelectionFeedbackGenerator().selectionChanged()
+        updateActions(); refreshCells()
     }
     private func startBackup(ids: [String]?) { navigationController?.pushViewController(NativeBackupViewController(host: host, ids: ids), animated: true) }
     private func shareSelected() { NativePhotoSharing.share(assets.filter { selected.contains($0.localIdentifier) }, from: self, source: navigationController?.toolbar) }

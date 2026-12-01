@@ -9,7 +9,7 @@ import UIKit
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = LibraryTheme.bg
-        titleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 22, weight: .bold))
+        titleLabel.font = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 30, weight: .bold))
         titleLabel.adjustsFontForContentSizeCategory = true; titleLabel.textColor = LibraryTheme.text
         titleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.font = .preferredFont(forTextStyle: .caption1); subtitleLabel.adjustsFontForContentSizeCategory = true

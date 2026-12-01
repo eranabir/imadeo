@@ -27,6 +27,7 @@ final class NativeAppDelegate: NSObject, UIApplicationDelegate {
                 catch { task.setTaskCompleted(success: false) }
             }
         }
+        UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.systemFont(ofSize: 30, weight: .bold), .foregroundColor: LibraryTheme.text]
         UIWindow.appearance().backgroundColor = LibraryTheme.bg
         UITableView.appearance().backgroundColor = LibraryTheme.bg
         UITableViewCell.appearance().backgroundColor = LibraryTheme.surface
@@ -61,8 +62,8 @@ struct RootView: View {
     private var destinations: some View {
         TabView(selection: $store.selectedTab) {
             NativeDeviceLibrary(store: store).ignoresSafeArea(.container).background(Color(uiColor: LibraryTheme.bg).ignoresSafeArea()).tabItem { Label("Library", systemImage: "iphone") }.tag(0)
-            NavigationStack { BrowseView() }.tabItem { Label("Browse", systemImage: "photo.stack") }.tag(1)
             NavigationStack { SearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
+            NavigationStack { BrowseView() }.tabItem { Label("Browse", systemImage: "photo.stack") }.tag(1)
             NavigationStack { SubjectsView() }.tabItem { Label("People & Pets", systemImage: "person.2") }.tag(3)
             NavigationStack { SettingsView() }.id(store.vaultRevision).tabItem { Label("Settings", systemImage: "gearshape") }.tag(4)
         }.accessibilityIdentifier("app-navigation")
@@ -103,7 +104,7 @@ struct AuthenticationView: View {
                     if allowed { Toggle("Create a new account", isOn: $signup) }
                 }.listRowBackground(Color(uiColor: LibraryTheme.surface))
             }
-        }.imadeoPage().navigationTitle("Imadeo").task(id: store.activeID) { await checkRegistration() }
+        }.imadeoPage().imadeoTitle("Imadeo").task(id: store.activeID) { await checkRegistration() }
     }
     private func checkRegistration() async {
         guard store.active != nil else { return }
@@ -130,7 +131,7 @@ struct ServersView: View {
                     .contextMenu { Button("Edit", systemImage: "pencil") { editor = server }; Button("Remove", systemImage: "trash", role: .destructive) { store.run { try await store.removeServer(server) } } }
             }
             Section("Nearby servers") { ForEach(discovery.found, id: \.self) { address in Button(address) { editor = ServerProfile(name: "Imadeo", externalUrl: nil, internalUrl: address) } } }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-        }.imadeoPage().navigationTitle("Servers").toolbar { Button("Add", systemImage: "plus") { editor = ServerProfile(name: "", externalUrl: "", internalUrl: "") } }
+        }.imadeoPage().imadeoTitle("Servers").toolbar { Button("Add", systemImage: "plus") { editor = ServerProfile(name: "", externalUrl: "", internalUrl: "") } }
         .sheet(item: $editor) { server in NavigationStack { ServerEditor(profile: server) } }
         .onAppear { discovery.start() }.onDisappear { discovery.stop() }
     }
@@ -165,7 +166,7 @@ struct ServerEditor: View {
                 } catch { store.show(error) } }
             }.disabled(busy)
             if busy { ProgressView() }
-        }.imadeoPage().navigationTitle("Server").toolbar { Button("Cancel") { dismiss() } }.onAppear { wifi = profile.ssids.joined(separator: ", ") }
+        }.imadeoPage().imadeoTitle("Server").toolbar { Button("Cancel") { dismiss() } }.onAppear { wifi = profile.ssids.joined(separator: ", ") }
     }
 }
 struct SettingsView: View {
@@ -214,7 +215,7 @@ struct SettingsView: View {
                 Link(destination: URL(string: "https://imadeo.app/support.html")!) { SettingsLabel(title: "Support", symbol: "questionmark.circle") }.frame(minHeight: 44)
             }
             Text("Imadeo \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted)).frame(maxWidth: .infinity)
-        }.navigationTitle("Settings").task { statistics = (try? await store.api.json("/users/me/statistics")) ?? .null; store.refreshAccount() }
+        }.imadeoTitle("Settings").task { statistics = (try? await store.api.json("/users/me/statistics")) ?? .null; store.refreshAccount() }
     }
     private func statistic(_ title: String, value: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 6) { SettingsLabel(title: title, symbol: symbol).font(.caption); Text(value).font(.title2.weight(.semibold)) }.frame(maxWidth: .infinity, alignment: .leading)
@@ -231,7 +232,7 @@ struct NativeBackupSummary: View {
         if let error = engine.lastError { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.danger)) }
         ForEach(engine.entries) { entry in BackupEntryRow(entry: entry) }
         ForEach(Array(engine.failures.enumerated()), id: \.offset) { _, failure in Text(failure) }
-    }.imadeoPage().navigationTitle("Backup") }
+    }.imadeoPage().imadeoTitle("Backup") }
 }
 struct AccountView: View {
     @EnvironmentObject var store: AppState
@@ -254,7 +255,7 @@ struct AccountView: View {
             Button { store.run { try await store.signOut() } } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
             Button("Delete account", role: .destructive) { deleting = true }
         }.buttonStyle(SettingsActionStyle())
-    }.navigationTitle("Account").sheet(isPresented: $deleting) { NavigationStack { AccountDeletionView() } }
+    }.imadeoTitle("Account").sheet(isPresented: $deleting) { NavigationStack { AccountDeletionView() } }
         .sheet(isPresented: $changing) { NativeEditForm(title: "Change password", fields: [.init("password", "Current password", secure: true), .init("newPassword", "New password", secure: true)]) { values in _ = try await store.api.json("/auth/change-password", method: "POST", fields: values.mapValues(JSON.string)) } }
         .task { store.refreshAccount() }
     }
@@ -275,7 +276,7 @@ struct AccountDeletionView: View {
         if options["requiresSuccessor"].flag { Picker("Successor administrator", selection: $successor) { Text("Choose").tag(""); ForEach(options["successors"].items.map(Item.init)) { item in Text(item.title).tag(item.id) } } }
         if options["willEmptyServer"].flag || options["leavesServerWithoutAdmin"].flag { Toggle("I understand this can leave the server empty or without an administrator", isOn: $acknowledged) }
         Button("Request account deletion", role: .destructive) { confirmed = true }.disabled(options["gracePeriodDays"].count == 0 || ((options["willEmptyServer"].flag || options["leavesServerWithoutAdmin"].flag) && !acknowledged) || email != store.me?["email"].text || (options["hasPassword"].flag && password.isEmpty) || (options["requiresSuccessor"].flag && successor.isEmpty))
-    }.imadeoPage().navigationTitle("Delete account").task { do { options = try await store.api.json("/users/me/deletion") } catch { store.show(error); dismiss() } }
+    }.imadeoPage().imadeoTitle("Delete account").task { do { options = try await store.api.json("/users/me/deletion") } catch { store.show(error); dismiss() } }
         .confirmationDialog("Request account deletion?", isPresented: $confirmed) { Button("Delete account", role: .destructive) { store.run {
             await store.engine.cancel()
             let receipt = try await store.api.json("/users/me", method: "DELETE", fields: ["confirmationEmail": .string(email), "currentPassword": .string(password), "successorId": successor.isEmpty ? .null : .string(successor), "acknowledgeServerLockout": .bool(acknowledged)])
@@ -303,7 +304,7 @@ struct NativeEditForm: View {
             if field.secure { SecureField(field.title, text: value) } else { TextField(field.title, text: value) }
         }
         if busy { ProgressView() }
-    }.imadeoPage().navigationTitle(title).toolbar {
+    }.imadeoPage().imadeoTitle(title).toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
         ToolbarItem(placement: .confirmationAction) { Button("Save") { busy = true; Task { defer { busy = false }; do { try await save(values); store.libraryChanged(); dismiss() } catch { store.show(error) } } }.disabled(busy) }
     }.onAppear { values = initial } } }

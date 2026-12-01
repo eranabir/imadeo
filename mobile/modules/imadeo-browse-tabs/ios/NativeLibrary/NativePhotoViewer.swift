@@ -176,7 +176,15 @@ import AVKit
         super.viewDidLayoutSubviews(); scroll.frame = view.bounds
         video?.view.frame = view.bounds.inset(by: UIEdgeInsets(top: view.safeAreaInsets.top + 68, left: 0, bottom: view.safeAreaInsets.bottom + 116, right: 0))
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        if scroll.zoomScale == 1 { image.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size }
+        if scroll.zoomScale == 1 {
+            let canvas = view.bounds.inset(by: UIEdgeInsets(top: view.safeAreaInsets.top + 68, left: 0, bottom: view.safeAreaInsets.bottom + 116, right: 0))
+            if let size = image.image?.size, size.width > 0, size.height > 0 {
+                let scale = min(canvas.width / size.width, canvas.height / size.height)
+                let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+                image.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.maxY - fitted.height, width: fitted.width, height: fitted.height)
+            } else { image.frame = canvas }
+            scroll.contentSize = scroll.bounds.size
+        }
         guard asset.mediaType != .video, view.bounds.width > 0, view.bounds.size != requestedSize else { return }
         requestedSize = view.bounds.size
         if request != PHInvalidImageRequestID { manager.cancelImageRequest(request) }
@@ -184,7 +192,7 @@ import AVKit
         let scale = view.traitCollection.displayScale
         request = manager.requestImage(for: asset, targetSize: CGSize(width: view.bounds.width * scale, height: view.bounds.height * scale), contentMode: .aspectFit, options: options) { [weak self] result, info in
             guard let self else { return }
-            if let result { self.image.image = result; self.spinner.stopAnimating() }
+            if let result { self.image.image = result; self.view.setNeedsLayout(); self.spinner.stopAnimating() }
             else if info?[PHImageCancelledKey] as? Bool != true { self.spinner.stopAnimating(); self.showFailure(info) }
         }
     }

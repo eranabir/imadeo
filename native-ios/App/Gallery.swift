@@ -24,6 +24,7 @@ struct GalleryView: View {
     @State private var error: String?
     @State private var viewer: GalleryRoute?
     @State private var loadEpoch = 0
+    @State private var headerWidth: CGFloat = 280
     @State private var dayPositions: [String: CGFloat] = [:]
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: 120), spacing: 2)] }
     private var identity: String { "\(path)-\(sort)-\(order)-\(store.revision)" }
@@ -47,7 +48,7 @@ struct GalleryView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if let leadingContent { leadingContent }
-                if let error { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.danger)); Button("Retry") { Task { await load(reset: true) } } }
+                if let error { PageError(message: error) { Task { await load(reset: true) } } }
                 if store.listView {
                     LazyVStack(spacing: 2) { ForEach(items) { item in timelineTile(item).frame(height: 58) } }
                 } else {
@@ -56,7 +57,10 @@ struct GalleryView: View {
                 if loading { ProgressView().frame(maxWidth: .infinity) }
                 if showEmptyState && items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
             }
-        }.accessibilityIdentifier("server-photo-grid").coordinateSpace(name: "photo-timeline")
+        }.background { GeometryReader { proxy in
+            Color.clear.onAppear { headerWidth = max(0, proxy.size.width - 32) }
+                .onChange(of: proxy.size.width) { _, width in headerWidth = max(0, width - 32) }
+        } }.accessibilityIdentifier("server-photo-grid").coordinateSpace(name: "photo-timeline")
             .onPreferenceChange(GalleryDayPositions.self) { dayPositions = $0 }
             .overlay(alignment: .topLeading) {
                 if sort == "date", let day = badgeDay, selecting || (dayPositions[items.first?.id ?? ""] ?? -.infinity) < -12 {
@@ -70,12 +74,12 @@ struct GalleryView: View {
                         }.font(.system(size: 13, weight: .bold)).padding(.horizontal, 13).padding(.vertical, 6).foregroundStyle(Color(uiColor: LibraryTheme.text)).viewerGlass(corner: LibraryTheme.radiusPill)
                     }.buttonStyle(.plain).allowsHitTesting(selecting).accessibilityLabel(selecting ? "Select all photos from " + displayDay(day.day) : displayDay(day.day)).accessibilityIdentifier("timeline-date-badge").padding(.leading, 16).padding(.top, 6)
                 }
-            }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 12) {
-                        Text(selecting ? "\(selected.count) selected" : title).font(.headline).lineLimit(1).frame(width: 140, alignment: .leading)
-                        Button(selecting ? "Done" : "Select") { selecting.toggle(); selected.removeAll() }.accessibilityLabel(selecting ? "Done selecting" : "Select photos").frame(width: 88, height: 44).viewerGlass(corner: LibraryTheme.radiusPill)
+                        PageTitle(title: selecting ? "\(selected.count) selected" : title)
+                        if selecting { Button("Done") { selecting = false; selected.removeAll() }.frame(height: 44) }
                         Menu {
                             if selecting && !selected.isEmpty { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID); Divider() }
                             Group {
@@ -84,12 +88,11 @@ struct GalleryView: View {
                                 Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
                                 Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
                                 if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
-                                Button(selecting ? "Done selecting" : "Select photos", systemImage: "checkmark.circle") { selecting.toggle(); selected.removeAll() }
                             }.labelStyle(.titleAndIcon)
                             if let additionalOptions { Divider(); additionalOptions }
                         } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).viewerGlass(corner: LibraryTheme.radiusPill) }
                         .accessibilityLabel(additionalOptions == nil ? "Photo options" : "Options")
-                    }.buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
+                    }.frame(width: headerWidth).buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
                 }
             }
             .refreshable { await load(reset: true); await onRefresh?() }.task(id: identity) { await load(reset: true) }
@@ -112,7 +115,7 @@ struct GalleryView: View {
             } else {
                 GeometryReader { proxy in thumbnail(item).frame(width: proxy.size.width, height: proxy.size.height).clipped() }.contentShape(Rectangle())
             }
-        }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("media-" + item.id).accessibilityValue(selecting ? (selected.contains(item.id) ? "Selected" : "Not selected") : "").contextMenu { AssetActions(items: [item], subjectID: subjectID) }
+        }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("media-" + item.id).accessibilityValue(selecting ? (selected.contains(item.id) ? "Selected" : "Not selected") : "").highPriorityGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in selecting = true; selected.insert(item.id) })
     }
     private func thumbnail(_ item: Item) -> some View {
         ServerThumbnail(path: "/assets/\(item.id)/thumbnail").allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
