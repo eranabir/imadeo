@@ -173,6 +173,15 @@ final class AppUITests: XCTestCase {
     }
     func testFoldersAndAlbumsShowMediaWithUniformCards() {
         let app = login(); app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Folders"].press()
+        XCTAssertFalse(app.buttons["Folder and album options"].exists, "Folder page must have one combined options button")
+        app.buttons["Options"].firstMatch.press()
+        XCTAssertTrue(app.buttons["Folders and albums"].waitForExistence(timeout: 5))
+        app.buttons["Folders and albums"].press()
+        XCTAssertTrue(app.buttons["Select folders and albums"].waitForExistence(timeout: 5))
+        let menu = XCTAttachment(screenshot: app.screenshot()); menu.name = "Single options menu with original sorting groups"; menu.lifetime = .keepAlways; add(menu)
+        app.buttons["Show as list"].firstMatch.press()
+        XCTAssertEqual(app.buttons["container-folder:folder-a"].frame.height, 72, accuracy: 1)
+        app.buttons["Options"].firstMatch.press(); app.buttons["Folders and albums"].press(); app.buttons["Show as grid"].firstMatch.press()
         let first = app.buttons["container-folder:folder-a"]
         let second = app.buttons["container-folder:folder-b"]
         XCTAssertTrue(first.waitForExistence(timeout: 10)); XCTAssertTrue(second.exists)

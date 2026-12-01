@@ -11,6 +11,7 @@ struct GalleryView: View {
     var leadingContent: AnyView?
     var onRefresh: (() async -> Void)?
     var showEmptyState = true
+    var additionalOptions: AnyView?
     @State private var items: [Item] = []
     @State private var page = 0
     @State private var total = 0
@@ -72,14 +73,16 @@ struct GalleryView: View {
             }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button(selecting ? "Done" : "Select") { selecting.toggle(); selected.removeAll() }.accessibilityLabel(selecting ? "Done selecting" : "Select photos") }
-                ToolbarItem(placement: .primaryAction) { Menu("Photo options", systemImage: "ellipsis.circle") {
+                ToolbarItem(placement: .primaryAction) { Menu(additionalOptions == nil ? "Photo options" : "Options", systemImage: "ellipsis.circle") {
                     Group {
                         Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+                        Divider()
                         Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
                         Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
                         if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
                         Button(selecting ? "Done selecting" : "Select photos", systemImage: "checkmark.circle") { selecting.toggle(); selected.removeAll() }
                     }.labelStyle(.titleAndIcon)
+                    if let additionalOptions { Divider(); additionalOptions }
                 } }
                 if selecting && !selected.isEmpty { ToolbarItem(placement: .bottomBar) { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID) } }
             }

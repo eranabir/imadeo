@@ -20,6 +20,7 @@ struct FolderView: View {
     @EnvironmentObject var store: AppState
     var folder: Item?
     var locked = false
+    @StateObject private var collectionControls = ContainerControls()
     @State private var contents = JSON.null
     @State private var devices: [Item] = []
     @State private var create: String?
@@ -30,15 +31,17 @@ struct FolderView: View {
         GalleryView(title: folder?.title ?? "Folders", path: path, itemsKey: "assets", leadingContent: AnyView(VStack(spacing: 12) {
             if root { FolderShortcuts() }
             if !contents["folders"].items.isEmpty || !contents["albums"].items.isEmpty {
-                ContainerCollection(nodes: contents["folders"].items.map { ContainerNode(item: Item($0), kind: "folder") } + contents["albums"].items.map { ContainerNode(item: Item($0), kind: "album") }, locked: locked).padding(.horizontal, 16).padding(.vertical, 8)
+                ContainerCollection(nodes: contents["folders"].items.map { ContainerNode(item: Item($0), kind: "folder") } + contents["albums"].items.map { ContainerNode(item: Item($0), kind: "album") }, locked: locked, controls: collectionControls, showsOptionsButton: false).padding(.horizontal, 16).padding(.vertical, 8)
             }
-        }), onRefresh: { do { try await readContents() } catch { store.show(error) } }, showEmptyState: contents["folders"].items.isEmpty && contents["albums"].items.isEmpty)
+        }), onRefresh: { do { try await readContents() } catch { store.show(error) } }, showEmptyState: contents["folders"].items.isEmpty && contents["albums"].items.isEmpty, additionalOptions: AnyView(Group {
+            if !contents["folders"].items.isEmpty || !contents["albums"].items.isEmpty { Menu("Folders and albums", systemImage: "folder") { ContainerOptions(controls: collectionControls) } }
+            if let folder { ContainerActions(item: folder, kind: "folder") }
+        }))
         .toolbar {
             ToolbarItem(placement: .primaryAction) { Menu("New folder or album", systemImage: "plus") {
                 Button("New folder", systemImage: "folder.badge.plus") { create = "folder" }
                 Button("New album", systemImage: "rectangle.stack.badge.plus") { create = "album" }
             } }
-            if let folder { ToolbarItem(placement: .primaryAction) { ContainerActions(item: folder, kind: "folder") } }
         }
         .task(id: store.revision) { do { try await readContents() } catch { store.show(error) } }
         .refreshable { do { try await readContents() } catch { store.show(error) } }
@@ -283,43 +286,53 @@ struct ContainerNode: Identifiable {
     let kind: String
     var id: String { kind + ":" + item.id }
 }
+final class ContainerControls: ObservableObject {
+    @Published var selecting = false
+    @Published var selected: Set<String> = []
+    @Published var confirm = false
+    @Published var sort = "name"
+    @Published var ascending = true
+}
+struct ContainerOptions: View {
+    @ObservedObject var controls: ContainerControls
+    @AppStorage("imadeo-container-list") private var list = false
+    var body: some View {
+        Group {
+            Picker("Sort containers", selection: $controls.sort) { Label("Name", systemImage: "textformat.abc").tag("name"); Label("Date", systemImage: "calendar").tag("date"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+            Divider()
+            Button(controls.ascending ? "Descending" : "Ascending", systemImage: "arrow.up.arrow.down") { controls.ascending.toggle() }
+            Button(list ? "Show as grid" : "Show as list", systemImage: list ? "square.grid.2x2" : "list.bullet") { list.toggle() }
+            Button(controls.selecting ? "Done selecting" : "Select folders and albums", systemImage: "checkmark.circle") { controls.selecting.toggle(); controls.selected = [] }
+        }.labelStyle(.titleAndIcon)
+    }
+}
 struct ContainerCollection: View {
     @EnvironmentObject var store: AppState
     let nodes: [ContainerNode]
     var locked = false
     @AppStorage("imadeo-container-list") private var list = false
-    @State private var selecting = false
-    @State private var selected: Set<String> = []
-    @State private var confirm = false
-    @State private var sort = "name"
-    @State private var ascending = true
+    @StateObject var controls = ContainerControls()
+    var showsOptionsButton = true
     private var sorted: [ContainerNode] { nodes.sorted { a, b in
-        let lhs = sort == "name" ? a.item.title : sort == "type" ? a.kind : a.item["createdAt"].text
-        let rhs = sort == "name" ? b.item.title : sort == "type" ? b.kind : b.item["createdAt"].text
-        return ascending ? lhs.localizedStandardCompare(rhs) == .orderedAscending : lhs.localizedStandardCompare(rhs) == .orderedDescending
+        let lhs = controls.sort == "name" ? a.item.title : controls.sort == "type" ? a.kind : a.item["createdAt"].text
+        let rhs = controls.sort == "name" ? b.item.title : controls.sort == "type" ? b.kind : b.item["createdAt"].text
+        return controls.ascending ? lhs.localizedStandardCompare(rhs) == .orderedAscending : lhs.localizedStandardCompare(rhs) == .orderedDescending
     } }
     var body: some View { LazyVGrid(columns: list ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
         ForEach(sorted) { node in
             Group {
-                if selecting { Button { selected = LibrarySelection.toggling(node.id, in: selected) } label: { card(node) } }
+                if controls.selecting { Button { controls.selected = LibrarySelection.toggling(node.id, in: controls.selected) } label: { card(node) } }
                 else { NavigationLink { if node.kind == "folder" { FolderView(folder: node.item, locked: locked) } else { GalleryView(title: node.item.title, path: "/albums/\(node.item.id)", itemsKey: "assets") } } label: { card(node) }.contextMenu { ContainerActions(item: node.item, kind: node.kind) } }
             }.buttonStyle(.plain).accessibilityLabel(node.item.title).accessibilityIdentifier("container-" + node.id)
         }
     }.toolbar {
-        ToolbarItem(placement: .primaryAction) { Menu("Folder and album options", systemImage: "ellipsis.circle") {
-            Group {
-            Picker("Sort containers", selection: $sort) { Label("Name", systemImage: "textformat.abc").tag("name"); Label("Date", systemImage: "calendar").tag("date"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
-            Button(ascending ? "Descending" : "Ascending", systemImage: "arrow.up.arrow.down") { ascending.toggle() }
-            Button(list ? "Show as grid" : "Show as list", systemImage: list ? "square.grid.2x2" : "list.bullet") { list.toggle() }
-            Button(selecting ? "Done selecting" : "Select folders and albums", systemImage: "checkmark.circle") { selecting.toggle(); selected = [] }
-            }.labelStyle(.titleAndIcon)
+        if showsOptionsButton { ToolbarItem(placement: .primaryAction) { Menu("Folder and album options", systemImage: "ellipsis.circle") { ContainerOptions(controls: controls) } } }
+        if controls.selecting && !controls.selected.isEmpty { ToolbarItem(placement: .bottomBar) {
+            HStack { Text("\(controls.selected.count) selected"); Button("Move to Trash", role: .destructive) { controls.confirm = true } }
         } }
-        if selecting && !selected.isEmpty { ToolbarItem(placement: .bottomBar) {
-            HStack { Text("\(selected.count) selected"); Button("Move to Trash", role: .destructive) { confirm = true } }
-        } }
-    }.confirmationDialog("Move selected folders, albums and their contents to Trash?", isPresented: $confirm) { Button("Move to Trash", role: .destructive) { store.run {
-        defer { selected = []; selecting = false; store.libraryChanged() }
-        for node in nodes where selected.contains(node.id) { _ = try await store.api.json("/" + (node.kind == "folder" ? "folders" : "albums") + "/" + node.item.id, method: "DELETE") }
+    }.confirmationDialog("Move selected folders, albums and their contents to Trash?", isPresented: $controls.confirm) { Button("Move to Trash", role: .destructive) { store.run {
+        defer { controls.selected = []; controls.selecting = false; store.libraryChanged() }
+        for node in nodes where controls.selected.contains(node.id) { _ = try await store.api.json("/" + (node.kind == "folder" ? "folders" : "albums") + "/" + node.item.id, method: "DELETE") }
     } } }
     }
     private func card(_ node: ContainerNode) -> some View {
@@ -328,12 +341,12 @@ struct ContainerCollection: View {
                 HStack(spacing: 12) {
                     ContainerCover(node: node).frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
                     caption(node).frame(maxWidth: .infinity, alignment: .leading)
-                    if selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
+                    if controls.selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
                 }.padding(.horizontal, 12).frame(height: 72)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ContainerCover(node: node).frame(height: 96).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
-                        .overlay(alignment: .topTrailing) { if selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) } }
+                        .overlay(alignment: .topTrailing) { if controls.selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) } }
                     caption(node)
                 }.padding(12).frame(height: 184)
             }
