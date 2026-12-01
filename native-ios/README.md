@@ -24,6 +24,15 @@ viewer action controls that previously overlapped the system status column.
 Local and remote viewers use bounded UIPageViewControllers, native photo zoom,
 native video, filmstrips, original sharing, metadata and explicit backup feedback.
 
+Page backgrounds use the same theme canvas, including the system rail. Section
+navigation uses the established inline UIKit tab-bar component, rather than a
+replacement menu or stock segmented picker. `SectionTabs.swift` owns its pure
+native port; `NativePageStyle` keeps page and scroll backgrounds consistent.
+The UIKit Library owns its safe-area layout once; the SwiftUI wrapper must not
+inset it a second time. Both viewers reserve a bounded bottom filmstrip and
+keep their filename/actions inside the safe photo canvas. Check the geometry
+regression test on both phone and Duo layouts before changing these components.
+
 Theme colors and radii are generated from `mobile/src/theme.ts` by
 `scripts/generate-native-theme.mjs`; run its `--check` mode before release.
 

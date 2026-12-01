@@ -33,23 +33,36 @@ struct ServerViewer: View {
         _at = State(initialValue: start); _data = StateObject(wrappedValue: RemotePages(items: items, start: start, total: total, path: path, itemsKey: itemsKey))
     }
     private var strip: Range<Int> { max(0, at - 30)..<min(data.total, at + 31) }
-    var body: some View { NavigationStack {
+    @State private var sharing: ActivityFiles?
+    var body: some View {
         VStack(spacing: 0) {
-            NativeRemotePager(data: data, selection: $at)
-            ScrollViewReader { proxy in ScrollView(.horizontal) { LazyHStack {
+            HStack(spacing: 12) {
+                Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).viewerControl()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(data.values[at]?.title ?? "Photo").font(.headline).lineLimit(1)
+                    Text("\(at + 1) of \(data.total)").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Button("Share original", systemImage: "square.and.arrow.up") { if let item = data.values[at] { store.run { sharing = ActivityFiles(files: [try await MediaExport.original(item)]) } } }.labelStyle(.iconOnly).viewerControl()
+                if let item = data.values[at] { AssetActions(items: [item]).labelStyle(.iconOnly).viewerControl() }
+            }.padding(.horizontal, 16).padding(.vertical, 10).accessibilityIdentifier("photo-viewer-header")
+            NativeRemotePager(data: data, selection: $at).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("photo-viewer-canvas")
+            ScrollViewReader { proxy in ScrollView(.horizontal) { LazyHStack(spacing: 6) {
                 ForEach(strip, id: \.self) { index in
                     Button { at = index } label: {
                         Group { if let item = data.values[index] { ServerThumbnail(path: "/assets/\(item.id)/thumbnail") } else { Color(uiColor: LibraryTheme.surface) } }
-                            .frame(width: 48, height: 48).overlay { if at == index { Rectangle().stroke(Color(uiColor: LibraryTheme.primary), lineWidth: 2) } }
-                    }.id(index).accessibilityLabel("Photo \(index + 1)").task { await data.load(index) }
+                            .frame(width: 48, height: 56).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+                            .overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusSm).stroke(at == index ? Color(uiColor: LibraryTheme.primary) : .clear, lineWidth: 2) }
+                    }.buttonStyle(.plain).id(index).accessibilityLabel("Photo \(index + 1)").task { await data.load(index) }
                 }
-            }.padding(8) }.onChange(of: at) { _, value in proxy.scrollTo(value, anchor: .center) }.onAppear { proxy.scrollTo(at, anchor: .center) } }
-        }.background(Color(uiColor: LibraryTheme.viewer)).navigationTitle("\(at + 1) of \(data.total)").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }; ToolbarItem(placement: .primaryAction) { if let item = data.values[at] { AssetActions(items: [item]) } } }
+            }.padding(.horizontal, 16).padding(.vertical, 8) }.scrollIndicators(.hidden).frame(height: 72).accessibilityIdentifier("photo-viewer-filmstrip")
+                .onChange(of: at) { _, value in proxy.scrollTo(value, anchor: .center) }.onAppear { proxy.scrollTo(at, anchor: .center) } }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(uiColor: LibraryTheme.viewer).ignoresSafeArea()).preferredColorScheme(.dark).tint(Color(uiColor: LibraryTheme.text))
+            .sheet(item: $sharing) { ShareActivity(files: $0.files) }
             .onChange(of: at) { _, value in data.selected = value }
             .onChange(of: store.revision) { _, _ in Task { await data.load(at, refresh: true) } }
             .onChange(of: data.total) { _, total in at = min(at, max(0, total - 1)) }
-    } }
+    }
+
 }
 struct NativeRemotePager: UIViewControllerRepresentable {
     @ObservedObject var data: RemotePages
@@ -90,3 +103,8 @@ struct RemoteHostPage: View {
         else { ProgressView() }
     }.background(Color(uiColor: LibraryTheme.viewer)).task { await data.load(index) } }
 }
+
+private struct ViewerControlStyle: ViewModifier {
+    func body(content: Content) -> some View { content.frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()).foregroundStyle(Color(uiColor: LibraryTheme.text)) }
+}
+extension View { func viewerControl() -> some View { modifier(ViewerControlStyle()) } }

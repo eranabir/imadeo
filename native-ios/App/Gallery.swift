@@ -37,13 +37,15 @@ struct GalleryView: View {
             LazyVStack(alignment: .leading) {
                 if let error { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.danger)); Button("Retry") { Task { await load(reset: true) } } }
                 ForEach(sections, id: \.day) { section in
-                    if sort == "date" { HStack {
-                        Text(section.day).font(.headline); Spacer()
-                        Button(selecting && section.items.allSatisfy { selected.contains($0.id) } ? "Deselect day" : "Select day") {
+                    if sort == "date" {
+                        Button {
                             selecting = true; let ids = Set(section.items.map(\.id))
                             if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
-                        }.font(.caption)
-                    }.padding(.horizontal).padding(.top) }
+                        } label: { HStack {
+                            Text(displayDay(section.day)).font(.subheadline.weight(.semibold)); Spacer()
+                            if selecting { Image(systemName: section.items.allSatisfy { selected.contains($0.id) } ? "checkmark.circle.fill" : "circle") }
+                        }.foregroundStyle(Color(uiColor: LibraryTheme.text)).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8) }.buttonStyle(.plain).accessibilityLabel("Select all photos from " + displayDay(section.day))
+                    }
                     if store.listView {
                         ForEach(section.items) { item in tile(item).frame(height: 80).task { if item.id == items.last?.id { await load() } } }
                     } else {
@@ -53,7 +55,7 @@ struct GalleryView: View {
                 if loading { ProgressView().frame(maxWidth: .infinity) }
                 if items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
             }
-        }.background(Color(uiColor: LibraryTheme.bg)).navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
+        }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Menu {
                     Picker("Sort", selection: $sort) { Text("Date").tag("date"); Text("Name").tag("name"); Text("Type").tag("type") }
@@ -189,7 +191,7 @@ struct NativeItemPicker: View {
         ForEach(entries.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { item in
             Button { if multiple { chosen = LibrarySelection.toggling(item.id, in: chosen) } else { chosen = [item.id] } } label: { HStack { Text(item.title); Spacer(); if chosen.contains(item.id) { Image(systemName: "checkmark") } } }
         }
-    }.navigationTitle(kind == "subject" ? "People & Pets" : kind.capitalized).searchable(text: $search)
+    }.imadeoPage().navigationTitle(kind == "subject" ? "People & Pets" : kind.capitalized).searchable(text: $search)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Choose") { busy = true; Task { defer { busy = false }; do { try await save(Array(chosen)); dismiss() } catch { store.show(error) } } }.disabled(busy || chosen.isEmpty) } }
         .task { do {
             let path = kind == "folder" ? "/folders/tree" : kind == "album" ? "/albums" : kind == "subject" ? "/people-and-pets?minFaces=1&size=500" : "/users"
@@ -203,4 +205,9 @@ func flattenFolders(_ values: [JSON], prefix: String = "") -> [Item] {
         var fields = value.fields; let name = prefix + value["name"].text; fields["name"] = .string(name)
         return [Item(.object(fields))] + flattenFolders(value["children"].items, prefix: name + " / ")
     }
+}
+
+private func displayDay(_ day: String) -> String {
+    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
+    guard let value = formatter.date(from: day) else { return day }; return value.formatted(date: .long, time: .omitted)
 }

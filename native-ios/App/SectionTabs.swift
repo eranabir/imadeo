@@ -1,0 +1,136 @@
+import SwiftUI
+import UIKit
+
+struct PageSectionOption { let id: String; let label: String; let symbol: String }
+/** Same standalone UITabBar used by the established iOS section component. */
+final class PageSectionBar: UIView, UITabBarDelegate {
+  let tabBar = UITabBar()
+  var changed: ((String) -> Void)?
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  private var options: [PageSectionOption] = []
+  private var itemsByID: [String: UITabBarItem] = [:]
+  private var selection = ""
+  private var reportedHeight: CGFloat?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    // Leave native background, selection and appearance objects untouched.
+    // UIKit owns the material, selection lens, accessibility and interactions.
+    tabBar.delegate = self
+    tabBar.itemPositioning = .fill
+    addSubview(tabBar)
+  }
+
+  func setOptions(_ incoming: [PageSectionOption]) {
+    var seen = Set<String>()
+    let next = incoming.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
+    let sameContent = next.count == options.count && zip(next, options).allSatisfy { pair in
+      pair.0.id == pair.1.id && pair.0.label == pair.1.label && pair.0.symbol == pair.1.symbol
+    }
+    guard !sameContent else { return }
+
+    var nextItems: [String: UITabBarItem] = [:]
+    let orderedItems = next.enumerated().map { index, option in
+      let item = itemsByID[option.id] ?? UITabBarItem(title: option.label,
+        image: UIImage(systemName: option.symbol), tag: index)
+      let previous = options.first { $0.id == option.id }
+      if previous?.label != option.label { item.title = option.label }
+      if previous?.symbol != option.symbol { item.image = UIImage(systemName: option.symbol) }
+      item.tag = index
+      item.accessibilityIdentifier = "browse-\(option.id)"
+      nextItems[option.id] = item
+      return item
+    }
+    options = next
+    itemsByID = nextItems
+    tabBar.setItems(orderedItems, animated: false)
+    applySelection()
+    invalidateIntrinsicContentSize()
+    setNeedsLayout()
+  }
+
+  func setSelection(_ id: String) {
+    selection = id
+    applySelection()
+  }
+
+  private func applySelection() {
+    let item = itemsByID[selection] ?? options.first.flatMap { itemsByID[$0.id] }
+    // Preserve native user-driven transitions when the host acknowledges a tap.
+    if tabBar.selectedItem !== item { tabBar.selectedItem = item }
+  }
+
+  func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+    guard options.indices.contains(item.tag) else { return }
+    let id = options[item.tag].id
+    guard selection != id else { return }
+    selection = id
+    changed?(id)
+  }
+
+  private func naturalHeight(for width: CGFloat) -> CGFloat {
+    let size = tabBar.sizeThatFits(CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
+    return size.height.isFinite ? max(0, size.height) : 0
+  }
+
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: naturalHeight(for: bounds.width))
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    reportedHeight = nil
+    invalidateIntrinsicContentSize()
+    setNeedsLayout()
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    invalidateIntrinsicContentSize()
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard bounds.width > 0 else { return }
+    let height = naturalHeight(for: bounds.width)
+    tabBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+    guard window != nil, height > 0, reportedHeight != height else { return }
+    reportedHeight = height
+    // UITabBar exposes its whole control bounds, not the private glass platter.
+    // Consumers should reserve this complete natural extent, without cropping.
+    // Natural native bar extent is reserved by the SwiftUI wrapper.
+  }
+}
+
+struct PageSections: UIViewRepresentable {
+    let options: [PageSectionOption]
+    @Binding var selection: String
+    func makeUIView(context: Context) -> PageSectionBar { let view = PageSectionBar(); view.backgroundColor = .clear; return view }
+    func updateUIView(_ view: PageSectionBar, context: Context) {
+        view.tabBar.tintColor = LibraryTheme.primary; view.tabBar.unselectedItemTintColor = LibraryTheme.muted
+        view.setOptions(options); view.setSelection(selection); view.changed = { selection = $0 }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PageSectionBar, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 320, height: min(76, max(60, uiView.tabBar.sizeThatFits(CGSize(width: proposal.width ?? 320, height: 76)).height)))
+    }
+}
+struct NativePageStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content.scrollContentBackground(.hidden)
+            .background(Color(uiColor: LibraryTheme.bg).ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(uiColor: LibraryTheme.bg), for: .navigationBar, .tabBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
+extension View { func imadeoPage() -> some View { modifier(NativePageStyle()) } }
+struct PageSearchField: View {
+    @Binding var text: String
+    var prompt = "Search"
+    var body: some View { HStack(spacing: 10) {
+        Image(systemName: "magnifyingglass").foregroundStyle(Color(uiColor: LibraryTheme.muted))
+        TextField(prompt, text: $text).autocorrectionDisabled().textInputAutocapitalization(.never)
+        if !text.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly) }
+    }.padding(12).background(Color(uiColor: LibraryTheme.surface)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }.padding(.horizontal, 16).padding(.vertical, 8) }
+}

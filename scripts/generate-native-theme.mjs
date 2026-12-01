@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 const input = readFileSync(new URL('../mobile/src/theme.ts', import.meta.url), 'utf8');
-const names = ['bg', 'surface', 'raised', 'border', 'text', 'muted', 'primary', 'danger', 'online', 'viewer'];
+const names = ['bg', 'surface', 'raised', 'border', 'text', 'muted', 'primary', 'danger', 'online', 'viewer', 'onPrimary', 'chrome'];
 const palette = name => {
   const block = input.match(new RegExp(`export const ${name}: Palette = \\{([\\s\\S]*?)\\n\\};`))?.[1];
   if (!block) throw Error(`Missing ${name} palette`);

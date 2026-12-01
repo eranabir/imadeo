@@ -13,6 +13,7 @@ const server=http.createServer(async(req,res)=>{
  if((req.headers['content-type']??'').includes('application/json')){try{event.body=JSON.parse(bytes)}catch{}}
  events.push(event);writeFileSync('/tmp/imadeo-full-native-network.json',JSON.stringify(events,null,2));
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))};
+ if(url.pathname==='/__reset'){uploaded.clear();excluded.clear();favorite=false;vault=false;failUpload=false;return json({ok:true})}
  if(url.pathname==='/__fail-upload'){failUpload=true;return json({ok:true})}
  if(url.pathname==='/api')return json({version:'1.0.1'});
  if(url.pathname==='/api/auth/registration')return json({allowed:true,isFirstUser:false});
@@ -41,7 +42,7 @@ const server=http.createServer(async(req,res)=>{
   return json({successful:true});
  }
  if(url.pathname==='/api/assets/places')return json([{city:'Tel Aviv',country:'Israel',count:2,latitude:32.08,longitude:34.78}]);
- if(url.pathname.endsWith('/status'))return json({indexed:22680,pending:0,processing:false});
+ if(url.pathname.endsWith('/status'))return json({total:22680,indexed:22680,pending:0,processing:false});
  if(url.pathname==='/api/folders/tree')return json([folder]);
  if(url.pathname==='/api/folders/root'||url.pathname.endsWith('/contents')){
   const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60);return json({folder,folders:[folder],albums:[album],assets:Array.from({length:Math.min(size,2)},(_,i)=>asset(i)),pagination:{page,size,total:2,pages:1}})

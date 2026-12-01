@@ -19,6 +19,7 @@ import PhotosUI
     private var data: UICollectionViewDiffableDataSource<String, String>!
     private var observed = false
     private var lastWidth: CGFloat = 0
+    private let header = LibraryPageHeader()
     private let permissionView = UIStackView()
     private let permissionLabel = UILabel()
     private let refresh = UIRefreshControl()
@@ -32,11 +33,15 @@ import PhotosUI
         let layout = UICollectionViewFlowLayout(); layout.minimumInteritemSpacing = 2; layout.minimumLineSpacing = 2
         collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collection.backgroundColor = LibraryTheme.bg; collection.delegate = self
-        collection.contentInsetAdjustmentBehavior = .automatic
+        collection.contentInsetAdjustmentBehavior = .never
+        layout.sectionInsetReference = .fromContentInset
         collection.register(NativePhotoCell.self, forCellWithReuseIdentifier: NativePhotoCell.reuseID)
         collection.register(NativeDayHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "day")
         collection.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(collection)
-        NSLayoutConstraint.activate([collection.leadingAnchor.constraint(equalTo: view.leadingAnchor), collection.trailingAnchor.constraint(equalTo: view.trailingAnchor), collection.topAnchor.constraint(equalTo: view.topAnchor), collection.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+        header.accessibilityIdentifier = "library-page-header"; collection.accessibilityIdentifier = "device-library-grid"
+        header.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(header)
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([header.leadingAnchor.constraint(equalTo: safe.leadingAnchor), header.trailingAnchor.constraint(equalTo: safe.trailingAnchor), header.topAnchor.constraint(equalTo: safe.topAnchor), header.heightAnchor.constraint(greaterThanOrEqualToConstant: 64), collection.leadingAnchor.constraint(equalTo: safe.leadingAnchor), collection.trailingAnchor.constraint(equalTo: safe.trailingAnchor), collection.topAnchor.constraint(equalTo: header.bottomAnchor), collection.bottomAnchor.constraint(equalTo: safe.bottomAnchor)])
         data = UICollectionViewDiffableDataSource<String, String>(collectionView: collection) { [weak self] collection, indexPath, id in
             guard let self, let asset = self.byID[id], let cell = collection.dequeueReusableCell(withReuseIdentifier: NativePhotoCell.reuseID, for: indexPath) as? NativePhotoCell else { return nil }
             let size = self.cellSize(); let scale = collection.traitCollection.displayScale
@@ -68,7 +73,7 @@ import PhotosUI
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: Notification.Name("imadeo.native.libraryChanged"), object: nil)
         updateActions(); reload()
     }
-    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); if let preferred = host.preferredListView, preferred != list { list = preferred; collection.collectionViewLayout.invalidateLayout(); updateActions() }; refreshCells() }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); if let preferred = host.preferredListView, preferred != list { list = preferred; collection.collectionViewLayout.invalidateLayout(); updateActions() }; refreshCells() }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = collection.bounds.width - collection.adjustedContentInset.left - collection.adjustedContentInset.right
@@ -113,8 +118,8 @@ import PhotosUI
         var snapshot = data.snapshot(); snapshot.reconfigureItems(snapshot.itemIdentifiers); data.apply(snapshot, animatingDifferences: false)
     }
     private func updateActions() {
-        navigationItem.title = selecting ? "\(selected.count) selected" : "Library"
-        navigationItem.prompt = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited ? "Selected photo access" : "\(assets.count.formatted()) on this phone"
+        header.titleLabel.text = selecting ? "\(selected.count) selected" : "Library"
+        header.subtitleLabel.text = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited ? "Selected photo access" : "\(assets.count.formatted()) on this phone"
         navigationItem.leftBarButtonItem = host.canDismiss ? UIBarButtonItem(title: "Close", primaryAction: UIAction { [weak self] _ in self?.host.dismissLibrary() }) : nil
         let sorts = LibrarySort.allCases.map { value in UIAction(title: value.title, state: sort == value ? .on : .off) { [weak self] _ in self?.sort = value; self?.reload() } }
         let order = UIAction(title: ascending ? "Descending" : "Ascending", image: UIImage(systemName: "arrow.up.arrow.down")) { [weak self] _ in guard let self else { return }; self.ascending.toggle(); self.reload() }
@@ -126,7 +131,12 @@ import PhotosUI
         }
         let backup = UIBarButtonItem(image: UIImage(systemName: "icloud.and.arrow.up"), primaryAction: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
         backup.accessibilityLabel = "Back up"; backup.isEnabled = !selecting || !selected.isEmpty
-        navigationItem.rightBarButtonItems = [UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: menu)), backup]
+        let send = LibraryPageHeader.button("icloud.and.arrow.up", label: "Back up", action: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
+        send.isEnabled = !selecting || !selected.isEmpty
+        let options = LibraryPageHeader.button("ellipsis", label: "Library options", menu: UIMenu(children: menu))
+        var buttons = [send, options]
+        if host.canDismiss { buttons.insert(LibraryPageHeader.button("xmark", label: "Close", action: UIAction { [weak self] _ in self?.host.dismissLibrary() }), at: 0) }
+        header.setActions(buttons)
         if selecting && !selected.isEmpty {
             toolbarItems = [UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.shareSelected() }), .flexibleSpace(), UIBarButtonItem(systemItem: .trash, primaryAction: UIAction { [weak self] _ in self?.deleteSelected() })]
         } else { toolbarItems = nil }
@@ -146,7 +156,7 @@ import PhotosUI
         if selecting { selected = LibrarySelection.toggling(id, in: selected); updateActions(); refreshCells(); return }
         guard let start = assets.firstIndex(where: { $0.localIdentifier == id }) else { return }
         let viewer = NativePhotoViewer(assets: assets, start: start, host: host)
-        let navigation = UINavigationController(rootViewController: viewer); navigation.modalPresentationStyle = .fullScreen
+        let navigation = NativeLibraryNavigationController(rootViewController: viewer); navigation.modalPresentationStyle = .fullScreen
         present(navigation, animated: true)
     }
     private func startBackup(ids: [String]?) { navigationController?.pushViewController(NativeBackupViewController(host: host, ids: ids), animated: true) }
@@ -197,7 +207,7 @@ private struct NativeLibraryIndex {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func configure(_ title: String, selecting: Bool, selected: Bool, action: @escaping () -> Void) {
         button.removeAction(identifiedBy: UIAction.Identifier("selectDay"), for: .touchUpInside)
-        button.setTitle(title, for: .normal); button.setImage(selecting ? UIImage(systemName: selected ? "checkmark.circle.fill" : "circle") : nil, for: .normal)
+        button.setTitleColor(LibraryTheme.text, for: .normal); button.setTitle(title, for: .normal); button.setImage(selecting ? UIImage(systemName: selected ? "checkmark.circle.fill" : "circle") : nil, for: .normal)
         button.addAction(UIAction(identifier: UIAction.Identifier("selectDay")) { _ in action() }, for: .touchUpInside)
         button.accessibilityLabel = "Select all photos from \(title)"
     }

@@ -10,6 +10,7 @@ import UIKit
     private var task: Task<Void, Never>?
     public init(host: NativeLibraryHost, ids: [String]?) { self.host = host; self.ids = ids; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(false, animated: false) }
     public override func viewDidLoad() {
         super.viewDidLoad(); title = "Backup"; view.backgroundColor = LibraryTheme.bg
         label.text = "Preparing backup…"; label.numberOfLines = 0; label.textColor = LibraryTheme.text

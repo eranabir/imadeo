@@ -60,6 +60,11 @@ import Photos
                 let profile = ServerProfile(id: "native-ui-fixture", name: "Native test server", externalUrl: ProcessInfo.processInfo.arguments[flag + 1], internalUrl: nil)
                 try Keychain.write("imadeo.servers.v2", String(data: JSONEncoder().encode([profile]), encoding: .utf8)!)
                 try Keychain.write("imadeo.server.active", profile.id); if !ProcessInfo.processInfo.arguments.contains("--keep-fixture-session") { try Keychain.remove("imadeo.session.v3") }
+                if ProcessInfo.processInfo.arguments.contains("--fixture-session"), URL(string: profile.externalUrl ?? "")?.host == "127.0.0.1" {
+                    let payload = JSON.body(["sub": .string("native-user"), "exp": .number(Date().timeIntervalSince1970 + 3600)]).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+                    let fixture = NativeSession(accessToken: "header." + payload + ".signature", refreshToken: "native-refresh", serverId: profile.id)
+                    try Keychain.write("imadeo.session.v3", String(data: JSONEncoder().encode(fixture), encoding: .utf8)!)
+                }
                 try Keychain.write("imadeo.biometricLogin", "false"); try Keychain.write("imadeo.autobackup.enabled", "no")
             }
             #endif

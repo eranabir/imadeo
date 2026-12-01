@@ -156,5 +156,5 @@ struct AssetDetails: View {
         ForEach([("originalFileName", "Filename"), ("type", "Type"), ("localDateTime", "Taken"), ("createdAt", "Uploaded"), ("duration", "Duration"), ("city", "City"), ("country", "Country"), ("visibility", "Visibility")], id: \.0) { key, title in if !value[key].text.isEmpty { LabeledContent(title, value: value[key].text) } }
         let exif = value["exifInfo"]
         ForEach([("make", "Camera make"), ("model", "Camera model"), ("lensModel", "Lens"), ("iso", "ISO"), ("fNumber", "Aperture"), ("exposureTime", "Exposure"), ("focalLength", "Focal length"), ("exifImageWidth", "Width"), ("exifImageHeight", "Height"), ("fileSizeInByte", "File size")], id: \.0) { key, title in if !exif[key].text.isEmpty { LabeledContent(title, value: exif[key].text) } }
-    }.navigationTitle("Details").task { value = (try? await store.api.json("/assets/\(item.id)")) ?? item.value } }
+    }.imadeoPage().navigationTitle("Details").task { value = (try? await store.api.json("/assets/\(item.id)")) ?? item.value } }
 }

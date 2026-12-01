@@ -6,6 +6,7 @@ import AVKit
 /** Native paging and zoom do not cross a JavaScript bridge or share gesture ownership. */
 @MainActor public final class NativePhotoViewer: UIViewController, UIPageViewControllerDataSource,
     UIPageViewControllerDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    private let header = LibraryPageHeader()
     private var assets: [PHAsset]
     private var index: Int
     private let host: NativeLibraryHost
@@ -20,7 +21,7 @@ import AVKit
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     public override func viewDidLoad() {
-        super.viewDidLoad(); view.backgroundColor = LibraryTheme.viewer
+        super.viewDidLoad(); overrideUserInterfaceStyle = .dark; view.backgroundColor = LibraryTheme.viewer
         pages.dataSource = self; pages.delegate = self
         addChild(pages); view.addSubview(pages.view); pages.didMove(toParent: self); pages.view.translatesAutoresizingMaskIntoConstraints = false
         let layout = UICollectionViewFlowLayout(); layout.scrollDirection = .horizontal; layout.minimumLineSpacing = 6; layout.itemSize = CGSize(width: 48, height: 48)
@@ -30,14 +31,16 @@ import AVKit
         strip.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(strip)
         NSLayoutConstraint.activate([
             pages.view.topAnchor.constraint(equalTo: view.topAnchor), pages.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            pages.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), pages.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pages.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), pages.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             strip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12), strip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             strip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8), strip.heightAnchor.constraint(equalToConstant: 56)
         ])
+        header.backgroundColor = .clear; header.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(header)
+        NSLayoutConstraint.activate([header.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), header.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor), header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), header.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)])
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         show(index, animated: false)
     }
-    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); updateActions() }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); updateActions() }
     public override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); centerStrip() }
     private func page(_ at: Int) -> NativeMediaPage? {
         guard assets.indices.contains(at) else { return nil }
@@ -47,7 +50,7 @@ import AVKit
         }
         page.onTap = { [weak self] in
             guard let self else { return }; self.chromeHidden.toggle()
-            self.navigationController?.setNavigationBarHidden(self.chromeHidden, animated: true); self.strip.isHidden = self.chromeHidden
+            self.header.isHidden = self.chromeHidden; self.strip.isHidden = self.chromeHidden
         }
         return page
     }
@@ -68,7 +71,7 @@ import AVKit
         title = "\(index + 1) of \(assets.count)"
         navigationItem.prompt = PHAssetResource.assetResources(for: asset).first?.originalFilename
         let share = UIAction(title: "Share original", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
-            guard let self else { return }; NativePhotoSharing.share([asset], from: self, source: self.navigationController?.navigationBar)
+            guard let self else { return }; NativePhotoSharing.share([asset], from: self, source: self.header.actions)
         }
         let backedUp = host.uploadedIDs.contains(asset.localIdentifier)
         let backup = UIAction(title: backedUp ? "Already on \(host.serverName)" : "Back up now", image: UIImage(systemName: backedUp ? "checkmark.icloud" : "icloud.and.arrow.up")) { [weak self] _ in
@@ -90,6 +93,14 @@ import AVKit
         }
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: [share, backup, details, remove]))
         navigationItem.rightBarButtonItem?.accessibilityLabel = "Photo actions"
+        header.titleLabel.text = PHAssetResource.assetResources(for: asset).first?.originalFilename
+        header.titleLabel.font = .preferredFont(forTextStyle: .headline)
+        header.subtitleLabel.text = "\(index + 1) of \(assets.count)"
+        let close = LibraryPageHeader.button("xmark", label: "Close", action: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        let sharing = LibraryPageHeader.button("square.and.arrow.up", label: "Share original", action: share)
+        let options = LibraryPageHeader.button("ellipsis", label: "Photo actions", menu: UIMenu(children: [backup, details, remove]))
+        [close, sharing, options].forEach { $0.tintColor = LibraryTheme.text }
+        header.setActions([close, sharing, options])
     }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index - 1) }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index + 1) }
@@ -102,6 +113,8 @@ import AVKit
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: NativePhotoCell.reuseID, for: path) as! NativePhotoCell
         let scale = collectionView.traitCollection.displayScale
         cell.configure(assets[path.item], manager: images, list: false, selected: path.item == index, backedUp: false, pixelSize: CGSize(width: 48 * scale, height: 48 * scale))
+        cell.contentView.layer.cornerRadius = LibraryTheme.radiusSm; cell.contentView.clipsToBounds = true
+        cell.contentView.layer.borderColor = LibraryTheme.primary.cgColor; cell.contentView.layer.borderWidth = path.item == index ? 2 : 0
         return cell
     }
     public func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) { show(path.item, animated: abs(path.item - index) == 1) }

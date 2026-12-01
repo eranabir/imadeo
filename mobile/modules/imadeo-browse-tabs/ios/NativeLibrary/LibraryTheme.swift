@@ -17,6 +17,8 @@ public enum LibraryTheme {
     public static var danger: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0xf43f5e) : color(0xe11d48) } }
     public static var online: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x22c55e) : color(0x16a34a) } }
     public static var viewer: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x000000) : color(0x000000) } }
+    public static var onPrimary: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x04202e) : color(0xffffff) } }
+    public static var chrome: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x141e24) : color(0xf3f7f9) } }
     private static func color(_ rgb: UInt32) -> UIColor {
         UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
