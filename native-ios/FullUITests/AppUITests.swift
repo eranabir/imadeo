@@ -184,7 +184,8 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10), "Folder photos must appear directly on opening the folder")
         XCTAssertFalse(app.buttons["Photos in this folder"].exists); XCTAssertFalse(app.buttons["Manage folder"].exists)
         let media = XCTAttachment(screenshot: app.screenshot()); media.name = "Photos directly inside folder"; media.lifetime = .keepAlways; add(media)
-        app.navigationBars.buttons.firstMatch.press()
+        let railBack = app.buttons["BackButton"].firstMatch
+        if railBack.exists { railBack.press() } else { app.navigationBars.buttons.firstMatch.press() }
         app.buttons["browse-Albums"].press()
         let album = app.buttons["container-album:album-a"]
         XCTAssertTrue(album.waitForExistence(timeout: 10))
