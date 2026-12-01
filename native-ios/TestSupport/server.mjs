@@ -5,7 +5,7 @@ const video=readFileSync(new URL('./video.mp4',import.meta.url));
 const events=[], uploaded=new Set(), excluded=new Set();
 let favorite=false, vault=false, failUpload=false, videoMode=false;
 const asset=n=>({id:'native-'+n,ownerId:'native-user',type:videoMode&&n===1?'VIDEO':'IMAGE',originalFileName:videoMode&&n===1?'Native video.mp4':'Native photo '+n+'.png',localDateTime:'2026-12-01T10:00:00Z',isFavorite:favorite,rotation:0,visibility:'TIMELINE',faces:[{id:'face-'+n}]});
-const folder={id:'folder-a',name:'Native folder',isLocked:false};const album={id:'album-a',albumName:'Native album'};
+const folder={id:'folder-a',name:'Native folder',isLocked:false,assetCount:2};const secondFolder={id:'folder-b',name:'A longer folder title that wraps onto two lines',isLocked:false,assetCount:2};const album={id:'album-a',albumName:'Native album',assetCount:2,coverAssetId:'native-0'};const secondAlbum={id:'album-b',albumName:'A longer album title for the uniform card check',assetCount:2,coverAssetId:'native-1'};
 const subject={id:'subject-a',name:'Native person',kind:'PERSON',faceCount:2};
 const token='header.'+Buffer.from(JSON.stringify({sub:'native-user',exp:Math.floor(Date.now()/1000)+36000})).toString('base64url')+'.signature';
 const server=http.createServer(async(req,res)=>{
@@ -14,6 +14,7 @@ const server=http.createServer(async(req,res)=>{
  if((req.headers['content-type']??'').includes('application/json')){try{event.body=JSON.parse(bytes)}catch{}}
  events.push(event);writeFileSync('/tmp/imadeo-full-native-network.json',JSON.stringify(events,null,2));
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))};
+ if(url.pathname==='/__events')return json(events);
  if(url.pathname==='/__reset'){uploaded.clear();excluded.clear();favorite=false;vault=false;failUpload=false;videoMode=false;return json({ok:true})}
  if(url.pathname==='/__video'){videoMode=true;return json({ok:true})}
  if(url.pathname==='/__uploaded')return json([...uploaded]);
@@ -49,9 +50,10 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname.endsWith('/status'))return json({total:22680,indexed:22680,pending:0,processing:false});
  if(url.pathname==='/api/folders/tree')return json([folder]);
  if(url.pathname==='/api/folders/root'||url.pathname.endsWith('/contents')){
-  const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60);return json({folder,folders:[folder],albums:[album],assets:Array.from({length:Math.min(size,2)},(_,i)=>asset(i)),pagination:{page,size,total:2,pages:1}})
+  const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60);return json({folder,folders:url.pathname==='/api/folders/root'?[folder,secondFolder]:[],albums:url.pathname==='/api/folders/root'?[album]:[],assets:Array.from({length:Math.min(size,2)},(_,i)=>asset(i)),pagination:{page,size,total:2,pages:1}})
  }
- if(url.pathname==='/api/albums')return json([album]);
+ if(url.pathname==='/api/albums')return json([album,secondAlbum]);
+ if(/^\/api\/albums\/album-[ab]$/.test(url.pathname))return json({...album,assets:[asset(0),asset(1)],pagination:{page:1,size:60,total:2}});
  if(url.pathname==='/api/devices')return json([{id:'device-a',name:'Native device',assetCount:2,clientId:'different-device'}]);
  if(url.pathname==='/api/people-and-pets')return json([subject]);
  if(url.pathname==='/api/assets'||url.pathname.includes('/search/')||url.pathname.endsWith('/assets')||url.pathname.startsWith('/api/albums/')){

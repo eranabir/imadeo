@@ -8,6 +8,9 @@ struct GalleryView: View {
     let path: String
     var itemsKey = "items"
     var subjectID: String?
+    var leadingContent: AnyView?
+    var onRefresh: (() async -> Void)?
+    var showEmptyState = true
     @State private var items: [Item] = []
     @State private var page = 0
     @State private var total = 0
@@ -42,14 +45,15 @@ struct GalleryView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                if let leadingContent { leadingContent }
                 if let error { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.danger)); Button("Retry") { Task { await load(reset: true) } } }
                 if store.listView {
-                    LazyVStack(spacing: 2) { ForEach(items) { item in timelineTile(item).frame(height: 80) } }
+                    LazyVStack(spacing: 2) { ForEach(items) { item in timelineTile(item).frame(height: 58) } }
                 } else {
                     LazyVGrid(columns: columns, spacing: 2) { ForEach(items) { item in timelineTile(item).aspectRatio(1, contentMode: .fit) } }
                 }
                 if loading { ProgressView().frame(maxWidth: .infinity) }
-                if items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
+                if showEmptyState && items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
             }
         }.accessibilityIdentifier("server-photo-grid").coordinateSpace(name: "photo-timeline")
             .onPreferenceChange(GalleryDayPositions.self) { dayPositions = $0 }
@@ -68,16 +72,18 @@ struct GalleryView: View {
             }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button(selecting ? "Done" : "Select") { selecting.toggle(); selected.removeAll() }.accessibilityLabel(selecting ? "Done selecting" : "Select photos") }
-                ToolbarItem(placement: .primaryAction) { Menu {
-                    Picker("Sort", selection: $sort) { Text("Date").tag("date"); Text("Name").tag("name"); Text("Type").tag("type") }
-                    Button(order == "desc" ? "Ascending" : "Descending") { order = order == "desc" ? "asc" : "desc" }
-                    Button(store.listView ? "Show as grid" : "Show as list") { store.listView.toggle() }
-                    if selecting { Button("Select loaded photos") { selected.formUnion(items.map(\.id)) }; Button("Clear selection") { selected = [] } }
-                    Button(selecting ? "Done selecting" : "Select photos") { selecting.toggle(); selected.removeAll() }
-                } label: { Image(systemName: "ellipsis.circle") } }
+                ToolbarItem(placement: .primaryAction) { Menu("Photo options", systemImage: "ellipsis.circle") {
+                    Group {
+                        Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+                        Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
+                        Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
+                        if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
+                        Button(selecting ? "Done selecting" : "Select photos", systemImage: "checkmark.circle") { selecting.toggle(); selected.removeAll() }
+                    }.labelStyle(.titleAndIcon)
+                } }
                 if selecting && !selected.isEmpty { ToolbarItem(placement: .bottomBar) { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID) } }
             }
-            .refreshable { await load(reset: true) }.task(id: identity) { await load(reset: true) }
+            .refreshable { await load(reset: true); await onRefresh?() }.task(id: identity) { await load(reset: true) }
             .fullScreenCover(item: $viewer) { route in ServerViewer(items: route.items, start: route.index, total: route.total, path: route.path, itemsKey: route.itemsKey) }
     }
     private func timelineTile(_ item: Item) -> some View {
@@ -89,15 +95,23 @@ struct GalleryView: View {
             if selecting { selected = LibrarySelection.toggling(item.id, in: selected) }
             else { viewer = GalleryRoute(items: items, index: items.firstIndex(where: { $0.id == item.id }) ?? 0, total: max(total, items.count), path: path + (path.contains("?") ? "&" : "?") + "sortBy=\(sort)&order=\(order)", itemsKey: itemsKey) }
         } label: {
-            HStack {
-                ServerThumbnail(path: "/assets/\(item.id)/thumbnail").overlay(alignment: .bottomTrailing) {
-                    if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(8) }
-                    else if item["type"].text == "VIDEO" { Image(systemName: "play.fill").padding(8) }
-                }.frame(width: store.listView ? 80 : nil)
-                if store.listView { Text(item.title).foregroundStyle(Color(uiColor: LibraryTheme.text)); Spacer() }
+            if store.listView {
+                HStack(spacing: 12) {
+                    thumbnail(item).frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+                    Text(item.title).font(.subheadline).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58).contentShape(Rectangle())
+            } else {
+                GeometryReader { proxy in thumbnail(item).frame(width: proxy.size.width, height: proxy.size.height).clipped() }.contentShape(Rectangle())
             }
-        }.buttonStyle(.plain).accessibilityLabel(item.title).contextMenu { AssetActions(items: [item], subjectID: subjectID) }
+        }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("media-" + item.id).contextMenu { AssetActions(items: [item], subjectID: subjectID) }
     }
+    private func thumbnail(_ item: Item) -> some View {
+        ServerThumbnail(path: "/assets/\(item.id)/thumbnail").overlay(alignment: .bottomTrailing) {
+            if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) }
+            else if item["type"].text == "VIDEO" { Image(systemName: "play.fill").padding(6) }
+        }
+    }
+
     private func load(reset: Bool = false) async {
         if reset { loadEpoch += 1; items = []; page = 0; hasMore = true; selected = [] }
         guard !loading || reset, hasMore else { return }

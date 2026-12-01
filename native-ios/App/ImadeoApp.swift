@@ -118,10 +118,16 @@ struct ServersView: View {
     var body: some View {
         List {
             ForEach(store.servers) { server in
-                VStack(alignment: .leading) {
-                    Button { store.run { try await store.select(server) } } label: { Label(server.name, systemImage: server.id == store.activeID ? "checkmark.circle.fill" : "server.rack") }
-                    Text(server.externalUrl ?? server.internalUrl ?? "").font(.caption).foregroundStyle(.secondary)
-                }.contextMenu { Button("Edit") { editor = server }; Button("Remove", role: .destructive) { store.run { try await store.removeServer(server) } } }
+                HStack(spacing: 12) {
+                    Button { store.run { try await store.select(server) } } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(server.name, systemImage: server.id == store.activeID ? "checkmark.circle.fill" : "server.rack")
+                            Text(server.externalUrl ?? server.internalUrl ?? "").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted)).lineLimit(1)
+                        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }.buttonStyle(.plain)
+                    Button("Edit", systemImage: "pencil") { editor = server }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 44).accessibilityLabel("Edit " + server.name)
+                }.listRowBackground(Color(uiColor: LibraryTheme.surface))
+                    .contextMenu { Button("Edit", systemImage: "pencil") { editor = server }; Button("Remove", systemImage: "trash", role: .destructive) { store.run { try await store.removeServer(server) } } }
             }
             Section("Nearby servers") { ForEach(discovery.found, id: \.self) { address in Button(address) { editor = ServerProfile(name: "Imadeo", externalUrl: nil, internalUrl: address) } } }.listRowBackground(Color(uiColor: LibraryTheme.surface))
         }.imadeoPage().navigationTitle("Servers").toolbar { Button("Add", systemImage: "plus") { editor = ServerProfile(name: "", externalUrl: "", internalUrl: "") } }

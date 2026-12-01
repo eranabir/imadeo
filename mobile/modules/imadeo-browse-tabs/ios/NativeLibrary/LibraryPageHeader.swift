@@ -16,10 +16,10 @@ import UIKit
         subtitleLabel.textColor = LibraryTheme.muted
         let titles = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel]); titles.axis = .vertical; titles.spacing = 3
         titles.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        actions.axis = .horizontal; actions.spacing = 6
+        actions.axis = .horizontal; actions.spacing = 12
         let row = UIStackView(arrangedSubviews: [titles, actions]); row.alignment = .center; row.spacing = 12
         addSubview(row); row.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16), row.topAnchor.constraint(equalTo: topAnchor, constant: 8), row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)])
+        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16), row.topAnchor.constraint(equalTo: topAnchor, constant: 16), row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16)])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func setActions(_ buttons: [UIButton]) { actions.arrangedSubviews.forEach { actions.removeArrangedSubview($0); $0.removeFromSuperview() }; buttons.forEach { actions.addArrangedSubview($0) } }

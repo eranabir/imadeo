@@ -143,7 +143,7 @@ struct RemoteMediaPage: View {
     @State private var retry = 0
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
-        if let player = playback.player { InlineVideo(player: player).padding(.top, 68).padding(.bottom, 116) }
+        if let player = playback.player { InlineVideo(player: player, onTap: onTap).padding(.top, 68).padding(.bottom, 116) }
         else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }
@@ -174,6 +174,7 @@ struct AssetDetails: View {
 
 struct InlineVideo: UIViewControllerRepresentable {
     let player: AVPlayer
+    var onTap: (() -> Void)?
     func makeUIViewController(context: Context) -> NativeInlineVideoController { NativeInlineVideoController(player: player) }
-    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player) }
+    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player); view.onToggleChrome = onTap }
 }

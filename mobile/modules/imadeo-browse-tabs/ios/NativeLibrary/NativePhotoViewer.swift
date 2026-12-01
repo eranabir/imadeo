@@ -56,8 +56,6 @@ import AVKit
         return page
     }
     private func setChromeHidden(_ hidden: Bool) {
-        // Video owns playback taps; the app's exit control must never depend on those taps.
-        let hidden = hidden && assets.indices.contains(index) && assets[index].mediaType != .video
         chromeHidden = hidden
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) { self.chrome.alpha = hidden ? 0 : 1 }
     }
@@ -164,6 +162,7 @@ import AVKit
                     guard let self else { return }; self.spinner.stopAnimating()
                     guard let item else { self.showFailure(info); return }
                     let player = NativeInlineVideoController(player: AVPlayer(playerItem: item))
+                    player.onToggleChrome = { [weak self] in self?.onTap?() }
                     self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
                     player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()
                     if self.isActive && self.autoplay { player.player?.play() }

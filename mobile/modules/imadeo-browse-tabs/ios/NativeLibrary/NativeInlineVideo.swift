@@ -5,6 +5,7 @@ import AVKit
 /** Inline playback never installs AVKit's full-screen control overlay over the viewer's exit. */
 @MainActor final class NativeInlineVideoController: UIViewController {
     private(set) var player: AVPlayer?
+    var onToggleChrome: (() -> Void)?
     private let surface = VideoLayerView()
     private let controls = UIVisualEffectView()
     private let play = UIButton(type: .system)
@@ -18,6 +19,7 @@ import AVKit
     deinit { if let observer { player?.removeTimeObserver(observer) } }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = LibraryTheme.viewer; view.tintColor = LibraryTheme.primary
+        surface.isAccessibilityElement = true; surface.accessibilityIdentifier = "inline-video-surface"; surface.accessibilityLabel = "Video"; surface.accessibilityTraits = .image
         view.addSubview(surface); surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]; surface.frame = view.bounds
         if #available(iOS 26, *) { controls.effect = UIGlassEffect(style: .regular) } else { controls.effect = UIBlurEffect(style: .systemUltraThinMaterialDark) }
         controls.layer.cornerRadius = LibraryTheme.radiusXl; controls.clipsToBounds = true
@@ -65,7 +67,7 @@ import AVKit
         if !progress.isTracking, progress.isEnabled { progress.value = Float(current / duration) }
         if current.isFinite { time.text = String(format: "%d:%02d", Int(current) / 60, Int(current) % 60) }
     }
-    @objc private func toggleControls() { UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) { self.controls.alpha = self.controls.alpha == 0 ? 1 : 0 } }
+    @objc private func toggleControls() { UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) { self.controls.alpha = self.controls.alpha == 0 ? 1 : 0 }; onToggleChrome?() }
     private func expand() {
         guard let player else { return }
         let full = ExpandedVideoPlayer(); full.player = player; full.resumePlayback = player.rate > 0; full.modalPresentationStyle = .fullScreen

@@ -179,3 +179,18 @@ Settings and Account follow Triplogy's scrollable section-card composition:
 12-point page padding and inner gaps, 16-point card gaps/padding, fixed icon
 frames and full-width account actions. `SettingsPage`, `SettingsCard` and shared
 row/action components consume Imadeo's existing palette and radius tokens.
+
+### Collection and server controls (build 134)
+
+Folders open directly onto their photos, with child folders and albums above
+the same scrolling grid. Container covers resolve the first photo when no
+explicit cover exists; cards keep a fixed size and photo list rows use bounded
+48-point thumbnails. Folder-card layout is independent of photo grid/list.
+Archived, Devices and Favorites use compact shortcuts; menus expose named
+actions and symbols. Library headers and section bars reserve additional space.
+
+Video taps hide and restore both player controls and viewer chrome without
+changing the canvas. New subjects use a Name field and Person/Pet picker.
+Manage Servers exposes an Edit pencil beside each saved server. Simulator
+regressions cover saving server edits, typed subject creation, direct folder
+and album media, equal cards, compact rows, and local/remote video chrome.

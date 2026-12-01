@@ -114,7 +114,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         let close = app.buttons["Close"].firstMatch
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(close.isHittable)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(close.isHittable)
         let expand = app.buttons["Full-screen video"].firstMatch
@@ -126,13 +126,77 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         fixture("__video")
         app.buttons["Browse"].firstMatch.press()
-        app.buttons["Native photo 0.png"].firstMatch.press()
-        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); canvas.swipeLeft()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 5), .completed)
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(close.isHittable); close.press()
+        XCTAssertTrue(app.buttons["Native video.mp4"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Native video.mp4"].firstMatch.press()
+        let video = app.images["inline-video-surface"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 10))
+        video.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
+        video.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
+        close.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
+    }
+    func testServerHasVisibleEditActionAndCanBeSaved() {
+        let app = login(); app.buttons["Settings"].firstMatch.press()
+        let manage = app.buttons["Manage servers"].firstMatch
+        for _ in 0..<5 { if manage.isHittable { break }; app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(manage.isHittable); manage.press()
+        let edit = app.buttons["Edit Native test server"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5)); edit.press()
+        let name = app.textFields["Server name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Public HTTPS address"].exists); XCTAssertTrue(app.textFields["Local address"].exists)
+        name.tap(); name.typeText(" updated")
+        let expectedName = name.value as? String ?? ""
+        app.buttons["Check and save"].press()
+        XCTAssertTrue(app.buttons["Edit " + expectedName].waitForExistence(timeout: 10))
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Visible server edit control"; proof.lifetime = .keepAlways; add(proof)
+    }
+    func testCreatePersonOrPetUsesTypedPicker() {
+        let app = login(); app.buttons["People & Pets"].firstMatch.press(); app.buttons["Create"].firstMatch.press()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        XCTAssertFalse(app.textFields["PERSON or PET"].exists)
+        app.buttons["Pet"].press()
+        app.textFields["Name"].tap(); app.textFields["Name"].typeText("Enzo")
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Human-readable person or pet editor"; proof.lifetime = .keepAlways; add(proof)
+        app.buttons["Save"].press()
+        XCTAssertTrue(app.buttons["Create"].firstMatch.waitForExistence(timeout: 5))
+        let payload = expectation(description: "Pet enum is selected by the picker")
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/__events")!) { data, _, _ in
+            let events = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+            let body = events.last { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/people-and-pets" }?["body"] as? [String: Any]
+            XCTAssertEqual(body?["name"] as? String, "Enzo"); XCTAssertEqual(body?["kind"] as? String, "PET"); payload.fulfill()
+        }.resume()
+        wait(for: [payload], timeout: 5)
+    }
+    func testFoldersAndAlbumsShowMediaWithUniformCards() {
+        let app = login(); app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Folders"].press()
+        let first = app.buttons["container-folder:folder-a"]
+        let second = app.buttons["container-folder:folder-b"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10)); XCTAssertTrue(second.exists)
+        XCTAssertEqual(first.frame.height, second.frame.height, accuracy: 1)
+        XCTAssertEqual(first.frame.width, second.frame.width, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(app.buttons["Archived"].frame.height, 44)
+        let cards = XCTAttachment(screenshot: app.screenshot()); cards.name = "Uniform folder covers and compact shortcuts"; cards.lifetime = .keepAlways; add(cards)
+        first.press()
+        XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10), "Folder photos must appear directly on opening the folder")
+        XCTAssertFalse(app.buttons["Photos in this folder"].exists); XCTAssertFalse(app.buttons["Manage folder"].exists)
+        let media = XCTAttachment(screenshot: app.screenshot()); media.name = "Photos directly inside folder"; media.lifetime = .keepAlways; add(media)
+        app.navigationBars.buttons.firstMatch.press()
+        app.buttons["browse-Albums"].press()
+        let album = app.buttons["container-album:album-a"]
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        XCTAssertEqual(album.frame.height, app.buttons["container-album:album-b"].frame.height, accuracy: 1)
+        album.press()
+        XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Photo options"].firstMatch.press()
+        XCTAssertTrue(app.buttons["Show as list"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Show as list"].firstMatch.press()
+        let row = app.buttons["Native photo 0.png"].firstMatch
+        XCTAssertLessThanOrEqual(row.frame.height, 60)
+        let list = XCTAttachment(screenshot: app.screenshot()); list.name = "Compact photo rows with bounded thumbnails"; list.lifetime = .keepAlways; add(list)
+        app.buttons["Photo options"].firstMatch.press(); app.buttons["Show as grid"].firstMatch.press()
     }
     func testSettingsAndAccountUseSharedSectionCards() {
         let app = login(); app.buttons["Settings"].firstMatch.press()
