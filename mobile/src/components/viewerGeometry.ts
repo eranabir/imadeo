@@ -68,14 +68,13 @@ export function viewerChromeFrame(screenWidth: number, safeLeft = 0, safeRight =
 }
 
 
-/** Center controls inside Duo's system rail; use a trailing inset elsewhere. */
+/** Keep controls inside the safe content area, clear of system status and call UI. */
 export function viewerRailFrame(
   screenWidth: number, screenHeight: number,
   insets: { top: number; left: number; right: number }, safeBottom: number,
 ) {
   const width = VIEWER_ACTION_DOCK_HEIGHT;
-  // Align with the native status column, slightly inward of the inset midpoint.
-  const right = insets.right >= 72 ? (insets.right - width) / 2 + 4 : insets.right + 16;
+  const right = insets.right + 16;
   // The Duo status cluster occupies the top of its system rail.
   const top = Math.max(viewerHeaderTop(insets.top) + VIEWER_HEADER_HEIGHT + 12,
     insets.right >= 72 ? 176 : 88);

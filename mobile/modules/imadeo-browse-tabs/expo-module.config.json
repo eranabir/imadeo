@@ -1,6 +1,12 @@
 {
-  "platforms": ["apple"],
+  "platforms": [
+    "apple"
+  ],
   "apple": {
-    "modules": ["ImadeoBrowseTabsModule", "ImadeoViewerButtonModule"]
+    "modules": [
+      "ImadeoBrowseTabsModule",
+      "ImadeoViewerButtonModule",
+      "ImadeoNativeLibraryModule"
+    ]
   }
 }

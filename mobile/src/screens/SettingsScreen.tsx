@@ -1,7 +1,8 @@
+import { nativeLibraryAvailable, openNativeLibrary } from '../lib/nativeLibrary';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../session';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import { Header, useHeaderClearance } from '../components/Header';
 import { Icon } from '../components/Icon';
 import { Action, Choice, Group, Row, StorageRow, SwitchRow } from '../components/settings';
@@ -99,7 +100,7 @@ export function SettingsScreen({ serverUrl, onManageServers, onLocked }: Props) 
   const me = useResource<Me>(serverUrl, '/users/me');
   const insets = useSafeAreaInsets();
   const auto = useAutoBackup();
-  const { biometrics } = useSession();
+  const { biometrics, server } = useSession();
   const autoplay = useAutoplayVideos();
   const cellular = useCellularAllowed();
   const appearance = useAppearance();
@@ -233,6 +234,12 @@ export function SettingsScreen({ serverUrl, onManageServers, onLocked }: Props) 
           <Row icon="info" label="Privacy policy" value="Read" last
             onPress={() => void openPublicPage('privacy')} />
         </Group>
+
+        {server && nativeLibraryAvailable() && <Group title="Preview">
+          <Row icon="phone" label="Native photo Library" value="Open" last onPress={() => {
+            void openNativeLibrary(server).catch(cause => Alert.alert('Could not open Library', cause instanceof Error ? cause.message : 'Please try again.'));
+          }} />
+        </Group>}
 
         <Group title="Help">
           <Row icon="info" label="Support" value="Open" last

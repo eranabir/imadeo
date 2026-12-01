@@ -1,3 +1,4 @@
+import { BackupStatusSheet } from '../components/BackupStatusSheet';
 import { shareLibraryPhotos } from '../lib/shareLibraryPhotos';
 import { IndexedMediaList } from '../components/IndexedMediaList';
 import { useLocalPhotoIndex } from '../lib/useLocalPhotoIndex';
@@ -136,6 +137,7 @@ export function LibraryScreen({ server }: Props) {
   const [pending, setPending] = useState<number | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   /** Which of these tiles the server already holds, for the tick in the corner. */
   const [uploaded, setUploaded] = useState<Set<string>>(new Set());
   /**
@@ -281,6 +283,7 @@ export function LibraryScreen({ server }: Props) {
     }
     const only = ids ?? (picked.length > 0 ? picked : undefined);
     stop.current = false;
+    setBackupError(null);
     setError(null);
     setRunning(true);
     setProgress({ done: 0, total: 0, failed: 0, held: 0, queue: [], at: -1, sent: [], failures: [] });
@@ -309,7 +312,10 @@ export function LibraryScreen({ server }: Props) {
       // Cancellation can happen before the queue exists (while checking the
       // server or asking Photos for an iCloud original). It is still a clean
       // stop, not an error to show above the library.
-      if (!stop.current) setError(e instanceof Error ? e.message : 'Backup failed.');
+      if (!stop.current) {
+        const message = e instanceof Error ? e.message : 'Backup failed.';
+        setError(message); setBackupError(message);
+      }
     } finally {
       /**
        * The run stops; its record does not.
@@ -720,6 +726,9 @@ export function LibraryScreen({ server }: Props) {
           host={server.name}
           uploaded={uploaded}
           busy={running}
+          backupProgress={progress}
+          backupError={backupError}
+          onStopBackup={() => { stop.current = true; void cancelBackup(); }}
           onClose={() => setViewing(null)}
           onBackUp={(asset) => void backUp([asset.id])}
           onRemove={(asset) => removeFromPhone([asset.id])}
@@ -795,6 +804,9 @@ function DeviceViewer({
   host,
   uploaded,
   busy,
+  backupProgress,
+  backupError,
+  onStopBackup,
   onClose,
   onBackUp,
   onRemove,
@@ -808,6 +820,9 @@ function DeviceViewer({
   /** Which of these the server already holds. */
   uploaded: Set<string>;
   busy: boolean;
+  backupProgress: Progress | null;
+  backupError: string | null;
+  onStopBackup: () => void;
   onClose: () => void;
   onBackUp: (asset: MediaLibrary.Asset) => void;
   onRemove: (asset: MediaLibrary.Asset) => Promise<boolean>;
@@ -841,6 +856,7 @@ function DeviceViewer({
   const [scrubbing, setScrubbing] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [details, setDetails] = useState(false);
+  const [showBackup, setShowBackup] = useState(false);
   const [removing, setRemoving] = useState(false);
   const atRef = useRef(at);
   const resuming = useViewerPagerAnchor(pager, width, atRef);
@@ -1019,7 +1035,7 @@ function DeviceViewer({
               label={backedUp ? `Already on ${host}` : 'Back up now'}
               tint={DARK.text}
               disabled={!resolvedAsset || backedUp || busy}
-              onPress={() => onBackUp(asset)}
+              onPress={() => { setShowBackup(true); onBackUp(asset); }}
             />
 
             <ViewerAction
@@ -1038,6 +1054,9 @@ function DeviceViewer({
               onPress={() => setRemoving(true)}
             />
         </ViewerDock>
+
+        <BackupStatusSheet open={showBackup} running={busy} progress={backupProgress} error={backupError}
+          onClose={() => setShowBackup(false)} onStop={onStopBackup} />
 
         <Sheet open={details} title={asset.filename} onClose={() => setDetails(false)}>
           <PhotoFacts asset={asset} backedUp={backedUp} host={host} />

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { viewerChromeFrame, viewerRailFrame } from './viewerGeometry';
 
 describe('Viewer side rail', () => {
-  it.each([72, 88, 104])('aligns controls with the system column in a %spt Duo inset', right => {
+  it.each([72, 88, 104])('keeps controls out of the system column in a %spt Duo inset', right => {
     const frame = viewerRailFrame(440, 636, { top: 0, left: 0, right }, 12);
-    expect(frame.right + frame.width / 2).toBe(right / 2 + 4);
+    expect(frame.right).toBeGreaterThanOrEqual(right + 16);
     expect(frame.top).toBeGreaterThanOrEqual(136);
     expect(frame.top + frame.height).toBe(636 - 12 - 12);
   });

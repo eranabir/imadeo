@@ -1,0 +1,76 @@
+#if canImport(UIKit)
+import UIKit
+import Photos
+
+@MainActor public protocol NativeLibraryHost: AnyObject {
+    var uploadedIDs: Set<String> { get }
+    var excludedIDs: Set<String> { get }
+    var autoplayVideos: Bool { get }
+    var serverName: String { get }
+    func backup(ids: [String]?, progress: @escaping @MainActor (Int, Int) -> Void) async throws -> LibraryBackupResult
+    func cancelBackup() async
+    func dismissLibrary()
+}
+
+@MainActor func showLibraryMessage(_ message: String, title: String = "Imadeo", on controller: UIViewController) {
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "OK", style: .default))
+    controller.present(alert, animated: true)
+}
+
+@MainActor final class NativePhotoCell: UICollectionViewCell {
+    static let reuseID = "NativePhotoCell"
+    let image = UIImageView()
+    private let caption = UILabel()
+    private let indicator = UIImageView()
+    private var request: PHImageRequestID = PHInvalidImageRequestID
+    private weak var manager: PHImageManager?
+    private var representedID: String?
+    private var layout: [NSLayoutConstraint] = []
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        image.contentMode = .scaleAspectFill; image.clipsToBounds = true
+        image.backgroundColor = LibraryTheme.surface
+        caption.font = .preferredFont(forTextStyle: .body); caption.adjustsFontForContentSizeCategory = true
+        caption.textColor = LibraryTheme.text; caption.numberOfLines = 2
+        indicator.tintColor = LibraryTheme.primary
+        [image, caption, indicator].forEach { contentView.addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        if request != PHInvalidImageRequestID { manager?.cancelImageRequest(request) }
+        request = PHInvalidImageRequestID; image.image = nil; representedID = nil
+    }
+    func configure(_ asset: PHAsset, manager: PHImageManager, list: Bool, selected: Bool, backedUp: Bool, pixelSize: CGSize) {
+        prepareForReuse(); self.manager = manager; representedID = asset.localIdentifier
+        NSLayoutConstraint.deactivate(layout)
+        if list {
+            layout = [
+                image.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), image.topAnchor.constraint(equalTo: contentView.topAnchor),
+                image.bottomAnchor.constraint(equalTo: contentView.bottomAnchor), image.widthAnchor.constraint(equalTo: image.heightAnchor),
+                caption.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 12), caption.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+                caption.trailingAnchor.constraint(equalTo: indicator.leadingAnchor, constant: -12),
+                indicator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12), indicator.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+            ]
+        } else {
+            layout = [
+                image.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), image.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+                image.topAnchor.constraint(equalTo: contentView.topAnchor), image.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+                indicator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8), indicator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
+            ]
+        }
+        NSLayoutConstraint.activate(layout)
+        caption.isHidden = !list
+        let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "Photo"
+        caption.text = name
+        indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? "play.circle.fill" : "")
+        accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"
+        let options = PHImageRequestOptions(); options.deliveryMode = .opportunistic; options.resizeMode = .fast; options.isNetworkAccessAllowed = true
+        request = manager.requestImage(for: asset, targetSize: pixelSize, contentMode: .aspectFill, options: options) { [weak self] image, _ in
+            guard self?.representedID == asset.localIdentifier else { return }
+            self?.image.image = image
+        }
+    }
+}
+#endif
