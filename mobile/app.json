@@ -4,7 +4,7 @@
     "slug": "imadeo",
     "scheme": "imadeo",
     "owner": "eranabir",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "extra": {
       "eas": {
         "projectId": "ee399e99-7709-4421-bfc7-f773da4e2b2a"
