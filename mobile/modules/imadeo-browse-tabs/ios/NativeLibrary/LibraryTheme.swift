@@ -2,6 +2,11 @@
 #if canImport(UIKit)
 import UIKit
 public enum LibraryTheme {
+    public static let radiusSm: CGFloat = 10
+    public static let radiusMd: CGFloat = 14
+    public static let radiusLg: CGFloat = 20
+    public static let radiusXl: CGFloat = 26
+    public static let radiusPill: CGFloat = 999
     public static var bg: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x0d1418) : color(0xe9eef1) } }
     public static var surface: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x141e24) : color(0xffffff) } }
     public static var raised: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x1b272e) : color(0xffffff) } }

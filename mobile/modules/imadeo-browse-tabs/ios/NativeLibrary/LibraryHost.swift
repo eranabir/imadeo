@@ -7,10 +7,16 @@ import Photos
     var excludedIDs: Set<String> { get }
     var autoplayVideos: Bool { get }
     var serverName: String { get }
+    var canDismiss: Bool { get }
+    var preferredListView: Bool? { get }
+    func setListView(_ value: Bool)
+    func photoAccessChanged()
     func backup(ids: [String]?, progress: @escaping @MainActor (Int, Int) -> Void) async throws -> LibraryBackupResult
     func cancelBackup() async
     func dismissLibrary()
 }
+
+public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferredListView: Bool? { nil }; func setListView(_ value: Bool) {}; func photoAccessChanged() {} }
 
 @MainActor func showLibraryMessage(_ message: String, title: String = "Imadeo", on controller: UIViewController) {
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)

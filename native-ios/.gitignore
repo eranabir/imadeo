@@ -1,2 +1,5 @@
 Generated/
 *.xcodeproj/
+
+.build/
+.swiftpm/

@@ -1,0 +1,332 @@
+import SwiftUI
+import MapKit
+
+struct BrowseView: View {
+    @State private var shelf = "Photos"
+    var body: some View {
+        VStack {
+            Picker("Browse", selection: $shelf) { ForEach(["Photos", "Folders", "Albums", "Places", "Sharing"], id: \.self) { Text($0) } }.pickerStyle(.menu).padding(.horizontal)
+            switch shelf {
+            case "Photos": GalleryView(title: "Browse", path: "/assets")
+            case "Folders": FolderView()
+            case "Albums": AlbumsView()
+            case "Places": PlacesView()
+            default: SharingView()
+            }
+        }.background(Color(uiColor: LibraryTheme.bg))
+    }
+}
+struct FolderView: View {
+    @EnvironmentObject var store: AppState
+    var folder: Item?
+    var locked = false
+    @State private var contents = JSON.null
+    @State private var devices: [Item] = []
+    @State private var create: String?
+    @State private var share = false
+    private var root: Bool { folder == nil }
+    private var path: String { folder.map { "/folders/\($0.id)/contents" } ?? "/folders/root" }
+    var body: some View {
+        List {
+            if root {
+                NavigationLink { GalleryView(title: "Archived", path: "/assets?visibility=ARCHIVE") } label: { Label("Archived", systemImage: "archivebox") }
+                NavigationLink { DevicesView() } label: { Label("Devices", systemImage: "externaldrive") }
+                NavigationLink { GalleryView(title: "Favorites", path: "/assets?isFavorite=true") } label: { Label("Favorites", systemImage: "heart") }
+            }
+            ContainerCollection(nodes: contents["folders"].items.map { ContainerNode(item: Item($0), kind: "folder") } + contents["albums"].items.map { ContainerNode(item: Item($0), kind: "album") }, locked: locked)
+            if !root { NavigationLink("Photos in this folder") { GalleryView(title: folder?.title ?? "Folder", path: path, itemsKey: "assets") }; if let folder { ContainerActions(item: folder, kind: "folder") } }
+        }.navigationTitle(folder?.title ?? "Folders").toolbar { Menu {
+            Button("New folder") { create = "folder" }; Button("New album") { create = "album" }
+        } label: { Image(systemName: "plus") } }
+        .task(id: store.revision) { do { try await readContents() } catch { store.show(error) } }
+        .refreshable { do { try await readContents() } catch { store.show(error) } }
+        .sheet(isPresented: Binding(get: { create != nil }, set: { if !$0 { create = nil } })) {
+            let kind = create ?? "folder"
+            NativeEditForm(title: "New " + kind, fields: [.init("name", "Name")]) { values in
+                if kind == "folder" { _ = try await store.api.json("/folders", method: "POST", fields: ["name": .string(values["name"] ?? ""), "parentId": folder.map { .string($0.id) } ?? .null, "isLocked": .bool(locked)]) }
+                else { _ = try await store.api.json("/albums", method: "POST", fields: ["albumName": .string(values["name"] ?? ""), "folderId": folder.map { .string($0.id) } ?? .null, "isLocked": .bool(locked)]) }
+            }
+        }
+    }
+    private func readContents() async throws {
+        contents = try await store.api.json(path + "?size=1")
+        if locked, let folder {
+            let tree = try await store.api.json("/folders/tree?includeLocked=true")
+            func find(_ nodes: [JSON]) -> JSON? { for node in nodes { if node["id"].text == folder.id { return node }; if let nested = find(node["children"].items) { return nested } }; return nil }
+            if let node = find(tree.items) { var fields = contents.fields; fields["folders"] = node["children"]; fields["albums"] = node["albums"]; contents = .object(fields) }
+        }
+    }
+
+}
+struct AlbumsView: View {
+    @EnvironmentObject var store: AppState
+    @State private var albums: [Item] = []
+    @State private var create = false
+    var body: some View { List {
+        NavigationLink { GalleryView(title: "Favorites", path: "/assets?isFavorite=true") } label: { Label("Favorites", systemImage: "heart") }
+        ContainerCollection(nodes: albums.map { ContainerNode(item: $0, kind: "album") })
+    }.navigationTitle("Albums").toolbar { Button("New album", systemImage: "plus") { create = true } }
+        .task(id: store.revision) { do { albums = try await store.api.json("/albums").items.map(Item.init) } catch { store.show(error) } }
+        .sheet(isPresented: $create) { NativeEditForm(title: "New album", fields: [.init("name", "Name")]) { values in _ = try await store.api.json("/albums", method: "POST", fields: ["albumName": .string(values["name"] ?? ""), "folderId": .null]) } }
+    }
+}
+struct ContainerActions: View {
+    @EnvironmentObject var store: AppState
+    let item: Item
+    let kind: String
+    @State private var edit = false
+    @State private var move = false
+    @State private var sharing = false
+    @State private var remove = false
+    private var endpoint: String { "/" + (kind == "folder" ? "folders" : "albums") + "/" + item.id }
+    var body: some View {
+        Menu {
+            Button("Rename") { edit = true }; Button("Move") { move = true }; Button("Share with people") { sharing = true }
+            Button(item["isLocked"].flag ? "Unlock" : "Lock") { store.run { _ = try await store.api.json(endpoint + "/lock", method: "PUT", fields: ["isLocked": .bool(!item["isLocked"].flag)]); store.libraryChanged() } }
+            Button("Delete", role: .destructive) { remove = true }
+        } label: { Label("Manage " + kind, systemImage: "ellipsis.circle") }
+        .confirmationDialog("Delete \(item.title)?", isPresented: $remove) { Button("Delete", role: .destructive) { store.run { _ = try await store.api.json(endpoint, method: "DELETE"); store.libraryChanged() } } }
+        .sheet(isPresented: $edit) { NativeEditForm(title: "Rename " + kind, fields: [.init("name", "Name")], initial: ["name": item.title]) { values in _ = try await store.api.json(endpoint, method: "PUT", fields: [kind == "folder" ? "name" : "albumName": .string(values["name"] ?? "")]) } }
+        .sheet(isPresented: $move) { NativeItemPicker(kind: "folder", includeRoot: true) { ids in
+            let parent: JSON = ids.first.map { $0.isEmpty ? .null : .string($0) } ?? .null
+            _ = try await store.api.json(endpoint + (kind == "folder" ? "/move" : ""), method: "PUT", fields: [kind == "folder" ? "parentId" : "folderId": parent]); store.libraryChanged()
+        } }
+        .sheet(isPresented: $sharing) { NativeItemPicker(kind: "share", multiple: true) { ids in
+            let fields: [String: JSON] = kind == "folder" ? ["userIds": .strings(ids)] : ["albumUsers": .array(ids.map { .object(["userId": .string($0), "role": .string("VIEWER")]) })]
+            _ = try await store.api.json(endpoint + "/users", method: kind == "folder" ? "POST" : "PUT", fields: fields); store.libraryChanged()
+        } }
+    }
+}
+struct DevicesView: View {
+    @EnvironmentObject var store: AppState
+    @State private var devices: [Item] = []
+    var body: some View { List(devices) { item in NavigationLink { DeviceView(item: item) } label: { VStack(alignment: .leading) { Text(item.title); Text(item["assetCount"].text + " items").font(.caption).foregroundStyle(.secondary) } } }.navigationTitle("Devices")
+        .task(id: store.revision) { do { devices = try await store.api.json("/devices").items.map(Item.init) } catch { store.show(error) } }
+    }
+}
+struct DeviceView: View {
+    @EnvironmentObject var store: AppState
+    @Environment(\.dismiss) var dismiss
+    let item: Item
+    @State private var removing = false
+    var body: some View { GalleryView(title: item.title, path: "/assets?deviceId=" + escaped(item.id))
+        .toolbar { Button("Remove device", systemImage: "trash") { removing = true } }
+        .confirmationDialog("Remove this device library?", isPresented: $removing) { Button("Remove device", role: .destructive) { store.run {
+            let isCurrent = item["clientId"].text == (try store.engine.deviceID())
+            if isCurrent { store.automaticBackup = false; await store.engine.cancel() }
+            _ = try await store.api.json("/devices/\(item.id)", method: "DELETE"); await store.engine.reconcile(force: true); store.libraryChanged(); dismiss()
+        } } }
+    }
+}
+struct SharingView: View {
+    @EnvironmentObject var store: AppState
+    @State private var folders: [Item] = []
+    @State private var albums: [Item] = []
+    var body: some View { List {
+        NavigationLink("Shared photos") { GalleryView(title: "Shared photos", path: "/assets?ownership=shared") }
+        ForEach(folders) { folder in NavigationLink(folder.title) { FolderView(folder: folder) } }
+        ForEach(albums) { album in NavigationLink(album.title) { GalleryView(title: album.title, path: "/albums/\(album.id)", itemsKey: "assets") } }
+    }.navigationTitle("Sharing").task(id: store.revision) {
+        do { let root = try await store.api.json("/folders/root?size=1"); folders = root["folders"].items.filter { $0["shared"].flag }.map(Item.init)
+            albums = try await store.api.json("/albums?shared=true").items.filter { $0["owner"]["id"].text != store.me?.id }.map(Item.init)
+        } catch { store.show(error) }
+    } }
+}
+struct SubjectsView: View {
+    @EnvironmentObject var store: AppState
+    @State private var items: [Item] = []
+    @State private var filter = "All"
+    @State private var query = ""
+    @State private var create = false
+    @State private var status = JSON.null
+    var body: some View { List {
+        Picker("Kind", selection: $filter) { Text("All").tag("All"); Text("People").tag("PERSON"); Text("Pets").tag("PET") }.pickerStyle(.segmented)
+        if status["processing"].flag { Label("Recognition is processing", systemImage: "hourglass") }
+        ForEach(items.filter { (filter == "All" || $0["kind"].text == filter) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }) { item in
+            NavigationLink { SubjectView(item: item) } label: { HStack { ServerThumbnail(path: "/people-and-pets/\(item.id)/thumbnail.jpg?v=" + escaped(item["thumbnailUpdatedAt"].text)).frame(width: 56, height: 56); VStack(alignment: .leading) { Text(subjectName(item)); Text(item["faceCount"].text + " photos").font(.caption) } } }
+        }
+    }.navigationTitle("People & Pets").searchable(text: $query).toolbar { Button("Create", systemImage: "plus") { create = true } }
+        .task(id: store.revision) { do { items = try await store.api.json("/people-and-pets?minFaces=1&size=500").items.map(Item.init); status = try await store.api.json("/people-and-pets/status") } catch { store.show(error) } }
+        .sheet(isPresented: $create) { NativeEditForm(title: "New subject", fields: [.init("name", "Name"), .init("kind", "PERSON or PET")], initial: ["kind": "PERSON"]) { values in _ = try await store.api.json("/people-and-pets", method: "POST", fields: values.mapValues(JSON.string)) } }
+    }
+}
+struct SubjectView: View {
+    @EnvironmentObject var store: AppState
+    let item: Item
+    @State private var rename = false
+    var body: some View { GalleryView(title: subjectName(item), path: "/people-and-pets/\(item.id)/assets", subjectID: item.id)
+        .toolbar { Menu {
+            Button("Rename") { rename = true }
+            Button(item["kind"].text == "PET" ? "Move to People" : "Move to Pets") { store.run { _ = try await store.api.json("/people-and-pets/\(item.id)", method: "PUT", fields: ["kind": .string(item["kind"].text == "PET" ? "PERSON" : "PET")]); store.libraryChanged() } }
+        } label: { Image(systemName: "person.crop.circle") } }
+        .sheet(isPresented: $rename) { NativeEditForm(title: "Name", fields: [.init("name", "Name")], initial: ["name": item.title]) { values in _ = try await store.api.json("/people-and-pets/\(item.id)", method: "PUT", fields: values.mapValues(JSON.string)) } }
+    }
+}
+struct SearchView: View {
+    @State private var mode = "Smart"
+    @State private var text = ""
+    @State private var query = ""
+    @State private var status = JSON.null
+    @EnvironmentObject var store: AppState
+    var body: some View { VStack {
+        Picker("Search", selection: $mode) { ForEach(["Smart", "Files", "People & Pets", "Places"], id: \.self) { Text($0) } }.pickerStyle(.menu)
+        switch mode {
+        case "People & Pets": SubjectsView()
+        case "Places": PlacesSearchView()
+        default:
+            if query.isEmpty { ContentUnavailableView("Search your photos", systemImage: "magnifyingglass", description: Text(mode == "Smart" ? "Describe what you remember." : "Search original filenames.")) }
+            else { GalleryView(title: "Search", path: mode == "Smart" ? "/assets/search/context?text=" + escaped(query) : "/assets?filename=" + escaped(query)) }
+            if mode == "Smart" { Text("\(status["indexed"].text) of \(status["total"].text) indexed").font(.caption).foregroundStyle(.secondary) }
+        }
+    }.navigationTitle("Search").modifier(SearchField(enabled: mode == "Smart" || mode == "Files", text: $text))
+        .task(id: text) { do { try await Task.sleep(for: .milliseconds(450)); query = text.trimmingCharacters(in: .whitespacesAndNewlines) } catch {} }
+        .task { status = (try? await store.api.json("/assets/search/status")) ?? .null }
+    }
+}
+struct PlacesView: View {
+    @EnvironmentObject var store: AppState
+    @State private var places: [Item] = []
+    @State private var query = ""
+    var body: some View { List {
+        Map {
+            ForEach(places.filter { !$0["latitude"].text.isEmpty && !$0["longitude"].text.isEmpty }, id: \.placeID) { place in
+                Annotation(place.title, coordinate: CLLocationCoordinate2D(latitude: Double(place["latitude"].text) ?? 0, longitude: Double(place["longitude"].text) ?? 0)) {
+                    NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: { Label(place["count"].text, systemImage: "photo") }.buttonStyle(.borderedProminent)
+                }
+            }
+        }.frame(height: 240)
+        ForEach(places.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }, id: \.placeID) { place in NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: { HStack { Text([place["city"].text, place["country"].text].filter { !$0.isEmpty }.joined(separator: ", ")); Spacer(); Text(place["count"].text).foregroundStyle(.secondary) } } }
+    }.navigationTitle("Places").searchable(text: $query).task { do { places = try await store.api.json("/assets/places").items.map(Item.init) } catch { store.show(error) } }
+    }
+}
+struct LockedView: View {
+    @EnvironmentObject var store: AppState
+    @Environment(\.scenePhase) var phase
+    @State private var status = JSON.null
+    @State private var password = ""
+    @State private var confirm = ""
+
+    var body: some View { Group {
+        if store.vaultUnlocked { List {
+            NavigationLink("Locked photos") { GalleryView(title: "Locked", path: "/assets/locked") }
+            NavigationLink("Locked folders") { LockedContainers(kind: "folder") }
+            NavigationLink("Locked albums") { LockedContainers(kind: "album") }
+            Button("Lock now") { lock() }
+        } } else { Form {
+            SecureField("Private password", text: $password)
+            if !status["isConfigured"].flag { SecureField("Confirm private password", text: $confirm) }
+            Button("Unlock") { store.run {
+                guard password.count >= 8 else { throw APIError(0, "The private password must be at least 8 characters.") }
+                if !status["isConfigured"].flag { guard password == confirm else { throw APIError(0, "Passwords do not match.") }; _ = try await store.api.json("/auth/vault/pin", method: "POST", fields: ["pin": .string(password)]) }
+                let grant = try await store.api.json("/auth/vault/unlock", method: "POST", fields: ["pin": .string(password)]); password = ""; confirm = ""; store.setVault(grant)
+            } }
+        } }
+    }.navigationTitle("Locked").task { do { status = try await store.api.json("/auth/vault"); store.setVault(status) } catch { store.show(error) } }
+        .onChange(of: phase) { _, value in if value != .active { store.resetVault(); password = ""; confirm = "" } }
+        .onChange(of: store.selectedTab) { _, _ in lock() }
+    }
+    private func lock() { store.resetVault(); store.run { _ = try await store.api.json("/auth/vault/lock", method: "POST") } }
+}
+struct LockedContainers: View {
+    @EnvironmentObject var store: AppState
+    let kind: String
+    @State private var items: [Item] = []
+    @State private var create = false
+    var body: some View { List(items) { item in NavigationLink { if kind == "folder" { FolderView(folder: item, locked: true) } else { GalleryView(title: item.title, path: "/albums/\(item.id)", itemsKey: "assets") } } label: { Text(item.title) }.contextMenu { ContainerActions(item: item, kind: kind) } }
+        .navigationTitle("Locked " + (kind == "folder" ? "folders" : "albums")).toolbar { Button("Create", systemImage: "plus") { create = true } }
+        .task(id: store.revision) { do { let result = try await store.api.json(kind == "folder" ? "/folders/tree?includeLocked=true" : "/albums?includeLocked=true"); items = (kind == "folder" ? flattenFolders(result.items) : result.items.map(Item.init)).filter { $0["isLocked"].flag } } catch { store.show(error) } }
+        .sheet(isPresented: $create) { NativeEditForm(title: "New locked " + kind, fields: [.init("name", "Name")]) { values in _ = try await store.api.json(kind == "folder" ? "/folders" : "/albums", method: "POST", fields: [kind == "folder" ? "name" : "albumName": .string(values["name"] ?? ""), "isLocked": .bool(true)]) } }
+    }
+}
+func escaped(_ string: String) -> String { string.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
+struct NativeVaultPrompt: View {
+    @EnvironmentObject var store: AppState
+    @Environment(\.dismiss) var dismiss
+    let completed: () -> Void
+    @State private var status = JSON.null
+    @State private var password = ""
+    @State private var confirm = ""
+    @State private var busy = false
+    var body: some View { Form {
+        SecureField("Private password", text: $password)
+        if !status["isConfigured"].flag { SecureField("Confirm private password", text: $confirm) }
+        Button("Unlock") {
+            busy = true
+            Task { defer { busy = false }; do {
+                guard password.count >= 8 else { throw APIError(0, "The private password must be at least 8 characters.") }
+                if !status["isConfigured"].flag { guard password == confirm else { throw APIError(0, "Passwords do not match.") }; _ = try await store.api.json("/auth/vault/pin", method: "POST", fields: ["pin": .string(password)]) }
+                let grant = try await store.api.json("/auth/vault/unlock", method: "POST", fields: ["pin": .string(password)]); store.setVault(grant); password = ""; confirm = ""; completed(); dismiss()
+            } catch { store.show(error) } }
+        }.disabled(busy)
+        if busy { ProgressView() }
+    }.navigationTitle("Locked").toolbar { Button("Cancel") { dismiss() } }.task { do { status = try await store.api.json("/auth/vault") } catch { store.show(error) } }
+    }
+}
+
+func subjectName(_ item: Item) -> String { item["name"].text.isEmpty ? "Unnamed" : item["name"].text }
+extension Item { var placeID: String { [self["country"].text, self["state"].text, self["city"].text].joined(separator: "|") } }
+func placePath(_ place: Item) -> String { "/assets?city=" + escaped(place["city"].text) + "&country=" + escaped(place["country"].text) }
+struct ContainerNode: Identifiable {
+    let item: Item
+    let kind: String
+    var id: String { kind + ":" + item.id }
+}
+struct ContainerCollection: View {
+    @EnvironmentObject var store: AppState
+    let nodes: [ContainerNode]
+    var locked = false
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var confirm = false
+    @State private var sort = "name"
+    @State private var ascending = true
+    private var sorted: [ContainerNode] { nodes.sorted { a, b in
+        let lhs = sort == "name" ? a.item.title : sort == "type" ? a.kind : a.item["createdAt"].text
+        let rhs = sort == "name" ? b.item.title : sort == "type" ? b.kind : b.item["createdAt"].text
+        return ascending ? lhs.localizedStandardCompare(rhs) == .orderedAscending : lhs.localizedStandardCompare(rhs) == .orderedDescending
+    } }
+    var body: some View { LazyVGrid(columns: store.listView ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140))]) {
+        ForEach(sorted) { node in
+            Group {
+                if selecting { Button { selected = LibrarySelection.toggling(node.id, in: selected) } label: { card(node) } }
+                else { NavigationLink { if node.kind == "folder" { FolderView(folder: node.item, locked: locked) } else { GalleryView(title: node.item.title, path: "/albums/\(node.item.id)", itemsKey: "assets") } } label: { card(node) }.contextMenu { ContainerActions(item: node.item, kind: node.kind) } }
+            }.buttonStyle(.plain)
+        }
+    }.toolbar {
+        ToolbarItem(placement: .primaryAction) { Menu {
+            Picker("Sort containers", selection: $sort) { Text("Name").tag("name"); Text("Date").tag("date"); Text("Type").tag("type") }
+            Button(ascending ? "Descending" : "Ascending") { ascending.toggle() }
+            Button(store.listView ? "Show as grid" : "Show as list") { store.listView.toggle() }
+            Button(selecting ? "Done selecting" : "Select folders and albums") { selecting.toggle(); selected = [] }
+        } label: { Image(systemName: "ellipsis.circle") } }
+        if selecting && !selected.isEmpty { ToolbarItem(placement: .bottomBar) {
+            HStack { Text("\(selected.count) selected"); Button("Move to Trash", role: .destructive) { confirm = true } }
+        } }
+    }.confirmationDialog("Move selected folders, albums and their contents to Trash?", isPresented: $confirm) { Button("Move to Trash", role: .destructive) { store.run {
+        defer { selected = []; selecting = false; store.libraryChanged() }
+        for node in nodes where selected.contains(node.id) { _ = try await store.api.json("/" + (node.kind == "folder" ? "folders" : "albums") + "/" + node.item.id, method: "DELETE") }
+    } } }
+    }
+    private func card(_ node: ContainerNode) -> some View { VStack(alignment: .leading, spacing: 8) {
+        HStack { Image(systemName: node.kind == "folder" ? "folder" : "rectangle.stack").font(.title); Spacer(); if selected.contains(node.id) { Image(systemName: "checkmark.circle.fill") } }.foregroundStyle(Color(uiColor: LibraryTheme.primary))
+        Text(node.item.title).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(2)
+    }.padding().frame(maxWidth: .infinity, alignment: .leading).background(Color(uiColor: LibraryTheme.surface)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusMd)) }
+}
+
+struct SearchField: ViewModifier {
+    let enabled: Bool
+    @Binding var text: String
+    @ViewBuilder func body(content: Content) -> some View { if enabled { content.searchable(text: $text, prompt: "Search photos") } else { content } }
+}
+struct PlacesSearchView: View {
+    @EnvironmentObject var store: AppState
+    @State private var text = ""
+    @State private var query = ""
+    @State private var result = JSON.null
+    var body: some View { VStack {
+        if query.isEmpty { PlacesView() } else {
+            ScrollView { ContainerCollection(nodes: result["folders"].items.map { ContainerNode(item: Item($0), kind: "folder") } + result["albums"].items.map { ContainerNode(item: Item($0), kind: "album") }).padding() }
+            GalleryView(title: "Matching places", path: "/assets/search/places?text=" + escaped(query))
+        }
+    }.searchable(text: $text, prompt: "Folders, albums and places").task(id: text) { do { try await Task.sleep(for: .milliseconds(450)); query = text.trimmingCharacters(in: .whitespacesAndNewlines); if !query.isEmpty { result = try await store.api.json("/assets/search/places?text=" + escaped(query)) } } catch { if !Task.isCancelled { store.show(error) } } } }
+}

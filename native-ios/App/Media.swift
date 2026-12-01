@@ -1,0 +1,160 @@
+import SwiftUI
+import AVKit
+import ImageIO
+import Photos
+
+extension API {
+    func download(_ path: String, filename: String) async throws -> URL {
+        let expected = snapshot().2; let token = try await freshToken()
+        guard snapshot().2 == expected else { throw APIError(409, "The selected session changed.") }
+        func get(_ token: String) async throws -> (URL, HTTPURLResponse) {
+            var request = URLRequest(url: try url(path)); request.timeoutInterval = 3600
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization"); request.setValue("native", forHTTPHeaderField: "x-imadeo-client")
+            let config = URLSessionConfiguration.ephemeral; config.httpShouldSetCookies = false
+            let (file, response) = try await URLSession(configuration: config).download(for: request); return (file, response as! HTTPURLResponse)
+        }
+        var pair = try await get(token)
+        if pair.1.statusCode == 401 { try? FileManager.default.removeItem(at: pair.0); pair = try await get(freshToken(force: true)) }
+        guard (200..<300).contains(pair.1.statusCode) else { try? FileManager.default.removeItem(at: pair.0); throw APIError(pair.1.statusCode, "The original could not be downloaded.") }
+        guard snapshot().2 == expected else { try? FileManager.default.removeItem(at: pair.0); throw APIError(409, "The selected session changed.") }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let safe = filename.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+        let target = directory.appendingPathComponent(safe.isEmpty ? "original" : safe); try FileManager.default.moveItem(at: pair.0, to: target); return target
+    }
+}
+@MainActor final class NativeImages {
+    static let shared = NativeImages()
+    let cache = NSCache<NSString, UIImage>()
+    private var epoch = 0
+    init() { cache.totalCostLimit = 80 * 1024 * 1024 }
+    func clear() { epoch += 1; cache.removeAllObjects() }
+    func image(_ path: String, maxSize: Int = 640) async throws -> UIImage {
+        let expected = epoch
+        let snapshot = await API.shared.snapshot(); let key = "\(snapshot.0):\(snapshot.1):\(snapshot.2):\(path):\(maxSize)" as NSString
+        if let image = cache.object(forKey: key) { return image }
+        let data = try await API.shared.request(path); try Task.checkCancellation()
+        let image: UIImage? = await Task.detached {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil), let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: maxSize, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }.value
+        guard let image else { throw APIError(0, "This photo could not be decoded.") }
+        guard epoch == expected else { throw CancellationError() }
+        cache.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * 4)); return image
+    }
+}
+struct ServerThumbnail: View {
+    let path: String
+    @State private var image: UIImage?
+    @State private var failed = false
+    var body: some View { ZStack {
+        Color(uiColor: LibraryTheme.surface)
+        if let image { Image(uiImage: image).resizable().scaledToFill() }
+        else if failed { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+        else { ProgressView() }
+    }.clipped().task(id: path) { image = nil; failed = false; do { image = try await NativeImages.shared.image(path) } catch { if !Task.isCancelled { failed = true } } } }
+}
+struct ActivityFiles: Identifiable { let id = UUID(); let files: [URL] }
+struct ShareActivity: UIViewControllerRepresentable {
+    let files: [URL]
+    func makeCoordinator() -> Coordinator { Coordinator(files: files) }
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: files, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in MediaExport.clean(files) }; return controller
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    static func dismantleUIViewController(_ controller: UIActivityViewController, coordinator: Coordinator) { MediaExport.clean(coordinator.files) }
+    final class Coordinator { let files: [URL]; init(files: [URL]) { self.files = files } }
+}
+enum MediaExport {
+    static func original(_ item: Item) async throws -> URL { try await API.shared.download("/assets/\(item.id)/download", filename: item["originalFileName"].text) }
+    static func save(_ file: URL, video: Bool) async throws {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { throw APIError(0, "Allow Photos access to save this original.") }
+        try await PHPhotoLibrary.shared().performChanges { if video { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: file) } else { PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: file) } }
+    }
+    static func clean(_ files: [URL]) { for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
+}
+struct ZoomImage: UIViewRepresentable {
+    let image: UIImage
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UIScrollView {
+        let scroll = UIScrollView(); scroll.delegate = context.coordinator; scroll.minimumZoomScale = 1; scroll.maximumZoomScale = 5
+        scroll.contentInsetAdjustmentBehavior = .never; scroll.showsHorizontalScrollIndicator = false; scroll.showsVerticalScrollIndicator = false
+        let view = context.coordinator.image; view.contentMode = .scaleAspectFit; scroll.addSubview(view)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:))); tap.numberOfTapsRequired = 2; scroll.addGestureRecognizer(tap)
+        return scroll
+    }
+    func updateUIView(_ scroll: UIScrollView, context: Context) { context.coordinator.image.image = image; if scroll.zoomScale == 1 { context.coordinator.image.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size }; DispatchQueue.main.async { if scroll.zoomScale == 1 { context.coordinator.image.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size } } }
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        let image = UIImageView()
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+        @objc func doubleTap(_ gesture: UITapGestureRecognizer) { guard let scroll = gesture.view as? UIScrollView else { return }; scroll.setZoomScale(scroll.zoomScale > 1 ? 1 : 2.5, animated: !UIAccessibility.isReduceMotionEnabled) }
+    }
+}
+@MainActor final class NativePlayback: ObservableObject {
+    @Published var player: AVPlayer?
+    @Published var error: String?
+    private var observation: NSKeyValueObservation?
+    private var epoch = 0
+    func open(_ item: Item, autoplay: Bool) async {
+        epoch += 1; let current = epoch; error = nil
+        await prepare(item, original: false, autoplay: autoplay, epoch: current)
+    }
+    private func prepare(_ item: Item, original: Bool, autoplay: Bool, epoch: Int) async {
+        do {
+            let (url, token) = try await API.shared.authorizedMediaURL("/assets/\(item.id)/" + (original ? "original" : "video?quality=transcoded"))
+            guard self.epoch == epoch, !Task.isCancelled else { return }
+            let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["Authorization": "Bearer " + token, "x-imadeo-client": "native"]])
+            let entry = AVPlayerItem(asset: asset)
+            observation = entry.observe(\.status, options: [.new]) { [weak self] entry, _ in
+                guard entry.status == .failed else { return }
+                Task { @MainActor in
+                    guard let self, self.epoch == epoch else { return }
+                    if original { self.error = "This video could not be played. Check your connection and try again." }
+                    else { await self.prepare(item, original: true, autoplay: autoplay, epoch: epoch) }
+                }
+            }
+            player?.pause(); player = AVPlayer(playerItem: entry)
+            if autoplay { player?.play() }
+        } catch { if self.epoch == epoch, !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+    func stop() { epoch += 1; player?.pause(); player = nil; observation = nil }
+}
+struct RemoteMediaPage: View {
+    let item: Item
+    let active: Bool
+    @EnvironmentObject var store: AppState
+    @State private var image: UIImage?
+    @StateObject private var playback = NativePlayback()
+    @State private var error: String?
+    @State private var retry = 0
+    var body: some View { ZStack {
+        Color(uiColor: LibraryTheme.viewer)
+        if let player = playback.player { VideoPlayer(player: player) }
+        else if let image { ZoomImage(image: image) }
+        else { ProgressView() }
+        if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }
+    }.task(id: "\(item.id)-\(retry)") {
+        error = nil
+        do {
+            if item["type"].text == "VIDEO" {
+                await playback.open(item, autoplay: active && store.autoplayVideos)
+            } else {
+                image = try? await NativeImages.shared.image("/assets/\(item.id)/thumbnail?size=preview", maxSize: 1600)
+                do { image = try await NativeImages.shared.image("/assets/\(item.id)/original", maxSize: 3200) }
+                catch { if image == nil { throw error } }
+            }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }.onChange(of: active) { _, value in if value && store.autoplayVideos { playback.player?.play() } else { playback.player?.pause() } }.onDisappear { playback.stop() }
+    }
+}
+struct AssetDetails: View {
+    @EnvironmentObject var store: AppState
+    let item: Item
+    @State private var value = JSON.null
+    var body: some View { Form {
+        ForEach([("originalFileName", "Filename"), ("type", "Type"), ("localDateTime", "Taken"), ("createdAt", "Uploaded"), ("duration", "Duration"), ("city", "City"), ("country", "Country"), ("visibility", "Visibility")], id: \.0) { key, title in if !value[key].text.isEmpty { LabeledContent(title, value: value[key].text) } }
+        let exif = value["exifInfo"]
+        ForEach([("make", "Camera make"), ("model", "Camera model"), ("lensModel", "Lens"), ("iso", "ISO"), ("fNumber", "Aperture"), ("exposureTime", "Exposure"), ("focalLength", "Focal length"), ("exifImageWidth", "Width"), ("exifImageHeight", "Height"), ("fileSizeInByte", "File size")], id: \.0) { key, title in if !exif[key].text.isEmpty { LabeledContent(title, value: exif[key].text) } }
+    }.navigationTitle("Details").task { value = (try? await store.api.json("/assets/\(item.id)")) ?? item.value } }
+}

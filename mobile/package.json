@@ -54,9 +54,9 @@
     "test": "vitest run",
     "start": "npx expo start",
     "android": "npx expo run:android",
-    "ios": "npx expo run:ios",
+    "ios": "bash ../native-ios/scripts/run.sh",
     "web": "npx expo start --web",
-    "release:ios": "npx eas-cli build --platform ios --profile production --auto-submit",
+    "release:ios": "bash ../native-ios/scripts/release.sh",
     "release:android": "npx eas-cli build --platform android --profile production --auto-submit"
   },
   "private": true

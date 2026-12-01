@@ -1,0 +1,59 @@
+import http from 'node:http';
+import {readFileSync,writeFileSync} from 'node:fs';
+const image=readFileSync(new URL('../../mobile/assets/icon.png',import.meta.url));
+const events=[], uploaded=new Set(), excluded=new Set();
+let favorite=false, vault=false, failUpload=false;
+const asset=n=>({id:'native-'+n,ownerId:'native-user',type:'IMAGE',originalFileName:'Native photo '+n+'.png',localDateTime:'2026-12-01T10:00:00Z',isFavorite:favorite,rotation:0,visibility:'TIMELINE',faces:[{id:'face-'+n}]});
+const folder={id:'folder-a',name:'Native folder',isLocked:false};const album={id:'album-a',albumName:'Native album'};
+const subject={id:'subject-a',name:'Native person',kind:'PERSON',faceCount:2};
+const token='header.'+Buffer.from(JSON.stringify({sub:'native-user',exp:Math.floor(Date.now()/1000)+36000})).toString('base64url')+'.signature';
+const server=http.createServer(async(req,res)=>{
+ const url=new URL(req.url,'http://127.0.0.1'),chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks);
+ const event={method:req.method,path:url.pathname,query:Object.fromEntries(url.searchParams),authorization:!!req.headers.authorization,cookie:!!req.headers.cookie};
+ if((req.headers['content-type']??'').includes('application/json')){try{event.body=JSON.parse(bytes)}catch{}}
+ events.push(event);writeFileSync('/tmp/imadeo-full-native-network.json',JSON.stringify(events,null,2));
+ const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))};
+ if(url.pathname==='/__fail-upload'){failUpload=true;return json({ok:true})}
+ if(url.pathname==='/api')return json({version:'1.0.1'});
+ if(url.pathname==='/api/auth/registration')return json({allowed:true,isFirstUser:false});
+ if(url.pathname==='/api/auth/login'){uploaded.clear();excluded.clear();favorite=false;vault=false;failUpload=false;}
+ if(['/api/auth/login','/api/auth/sign-up','/api/auth/refresh'].includes(url.pathname))return json({accessToken:token,refreshToken:'native-refresh',user:{id:'native-user',name:'Native tester'}});
+ if(url.pathname==='/api/assets/upload'){
+  if(failUpload){failUpload=false;return json({message:'Test server is out of storage'},507)}
+  const text=bytes.toString('latin1'),get=key=>new RegExp('name="'+key+'"\\r\\n\\r\\n([^\\r]+)').exec(text)?.[1];
+  const id=get('deviceAssetId');if(!id||!event.authorization||!text.includes('name="assetData"; filename='))return json({message:'Invalid native multipart upload'},400);
+  uploaded.add(id);event.deviceAssetId=id;event.filename=/filename="([^"]+)"/.exec(text)?.[1];writeFileSync('/tmp/imadeo-full-native-network.json',JSON.stringify(events,null,2));return json({id:'uploaded-native'},201);
+ }
+ if(!event.authorization)return json({message:'Unauthorized'},401);
+ if(url.pathname==='/api/users/me/deletion')return json({gracePeriodDays:30,hasPassword:true,requiresSuccessor:false,willEmptyServer:false,leavesServerWithoutAdmin:false,successors:[]});
+ if(url.pathname==='/api/users/me/statistics')return json({images:22680,videos:0,total:22680,usageInBytes:'123456789',disk:{availableBytes:1234567890}});
+ if(url.pathname==='/api/users/me')return json({id:'native-user',name:'Native tester',email:'native@test.imadeo',quotaUsageInBytes:'123456789',quotaSizeInBytes:null});
+ if(url.pathname==='/api/users')return json([{id:'peer-a',name:'Native friend',email:'friend@test.imadeo'}]);
+ if(url.pathname==='/api/auth/vault')return json({isConfigured:true,isUnlocked:vault,unlockedUntil:vault?new Date(Date.now()+600000).toISOString():null});
+ if(url.pathname==='/api/auth/vault/unlock'){vault=true;return json({isUnlocked:true,unlockedUntil:new Date(Date.now()+600000).toISOString()})}
+ if(url.pathname==='/api/auth/vault/lock'){vault=false;return json({successful:true})}
+ if(url.pathname.endsWith('/thumbnail')||url.pathname.endsWith('/thumbnail.jpg')||url.pathname.endsWith('/original')||url.pathname.endsWith('/download')){res.writeHead(200,{'Content-Type':'image/png'});res.end(image);return}
+ if(url.pathname==='/api/assets/backed-up')return json([...uploaded]);
+ if(url.pathname==='/api/assets/backup-exclusions')return json([...excluded]);
+ if(req.method!=='GET'){
+  if(event.body?.isFavorite!==undefined)favorite=event.body.isFavorite;
+  if(req.method==='POST'&&['/api/folders','/api/albums','/api/people-and-pets'].includes(url.pathname))return json({id:'created-item',...event.body},201);
+  return json({successful:true});
+ }
+ if(url.pathname==='/api/assets/places')return json([{city:'Tel Aviv',country:'Israel',count:2,latitude:32.08,longitude:34.78}]);
+ if(url.pathname.endsWith('/status'))return json({indexed:22680,pending:0,processing:false});
+ if(url.pathname==='/api/folders/tree')return json([folder]);
+ if(url.pathname==='/api/folders/root'||url.pathname.endsWith('/contents')){
+  const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60);return json({folder,folders:[folder],albums:[album],assets:Array.from({length:Math.min(size,2)},(_,i)=>asset(i)),pagination:{page,size,total:2,pages:1}})
+ }
+ if(url.pathname==='/api/albums')return json([album]);
+ if(url.pathname==='/api/devices')return json([{id:'device-a',name:'Native device',assetCount:2,clientId:'different-device'}]);
+ if(url.pathname==='/api/people-and-pets')return json([subject]);
+ if(url.pathname==='/api/assets'||url.pathname.includes('/search/')||url.pathname.endsWith('/assets')||url.pathname.startsWith('/api/albums/')){
+  const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60),total=url.searchParams.has('isFavorite')?(favorite?1:0):22680;
+  const items=Array.from({length:Math.max(0,Math.min(size,total-(page-1)*size))},(_,i)=>asset((page-1)*size+i));
+  return json({items,assets:items,pagination:{page,size,total,pages:Math.ceil(total/size)}})
+ }
+ if(url.pathname.startsWith('/api/assets/native-'))return json({...asset(Number(url.pathname.split('-').pop())),exifInfo:{exifImageWidth:1024,exifImageHeight:1024,make:'Native fixture'}});
+ return json([]);
+});server.listen(8894,'127.0.0.1',()=>console.log('Native iOS fixture at http://127.0.0.1:8894'));

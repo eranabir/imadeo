@@ -28,7 +28,7 @@ import PhotosUI
     deinit { if observed { PHPhotoLibrary.shared().unregisterChangeObserver(self) } }
 
     public override func viewDidLoad() {
-        super.viewDidLoad(); title = "Library"; view.backgroundColor = LibraryTheme.bg
+        super.viewDidLoad(); list = host.preferredListView ?? false; title = "Library"; view.backgroundColor = LibraryTheme.bg
         let layout = UICollectionViewFlowLayout(); layout.minimumInteritemSpacing = 2; layout.minimumLineSpacing = 2
         collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collection.backgroundColor = LibraryTheme.bg; collection.delegate = self
@@ -65,9 +65,10 @@ import PhotosUI
         permissionView.axis = .vertical; permissionView.spacing = 16; permissionView.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(permissionView)
         NSLayoutConstraint.activate([permissionView.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor), permissionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24), permissionView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24)])
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: Notification.Name("imadeo.native.libraryChanged"), object: nil)
         updateActions(); reload()
     }
-    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); refreshCells() }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); if let preferred = host.preferredListView, preferred != list { list = preferred; collection.collectionViewLayout.invalidateLayout(); updateActions() }; refreshCells() }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = collection.bounds.width - collection.adjustedContentInset.left - collection.adjustedContentInset.right
@@ -83,6 +84,7 @@ import PhotosUI
         permissionView.isHidden = allowed; collection.isHidden = !allowed
         permissionLabel.text = status == .restricted ? "Photo access is restricted on this device." : "Allow Imadeo to show photos and videos stored on this phone. Your Library opens without waiting for the server."
         guard allowed else { refresh.endRefreshing(); return }
+        host.photoAccessChanged()
         if !observed { observed = true; PHPhotoLibrary.shared().register(self) }
         reloadGeneration += 1
         let generation = reloadGeneration, sort = sort, ascending = ascending, excluded = host.excludedIDs
@@ -113,10 +115,10 @@ import PhotosUI
     private func updateActions() {
         navigationItem.title = selecting ? "\(selected.count) selected" : "Library"
         navigationItem.prompt = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited ? "Selected photo access" : "\(assets.count.formatted()) on this phone"
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Close", primaryAction: UIAction { [weak self] _ in self?.host.dismissLibrary() })
+        navigationItem.leftBarButtonItem = host.canDismiss ? UIBarButtonItem(title: "Close", primaryAction: UIAction { [weak self] _ in self?.host.dismissLibrary() }) : nil
         let sorts = LibrarySort.allCases.map { value in UIAction(title: value.title, state: sort == value ? .on : .off) { [weak self] _ in self?.sort = value; self?.reload() } }
         let order = UIAction(title: ascending ? "Descending" : "Ascending", image: UIImage(systemName: "arrow.up.arrow.down")) { [weak self] _ in guard let self else { return }; self.ascending.toggle(); self.reload() }
-        let viewMode = UIAction(title: list ? "Show as grid" : "Show as list", image: UIImage(systemName: list ? "square.grid.2x2" : "list.bullet")) { [weak self] _ in guard let self else { return }; self.list.toggle(); self.collection.collectionViewLayout.invalidateLayout(); self.refreshCells(); self.updateActions() }
+        let viewMode = UIAction(title: list ? "Show as grid" : "Show as list", image: UIImage(systemName: list ? "square.grid.2x2" : "list.bullet")) { [weak self] _ in guard let self else { return }; self.list.toggle(); self.host.setListView(self.list); self.collection.collectionViewLayout.invalidateLayout(); self.refreshCells(); self.updateActions() }
         let select = UIAction(title: selecting ? "Done selecting" : "Select photos", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in guard let self else { return }; self.selecting.toggle(); self.selected.removeAll(); self.updateActions(); self.refreshCells() }
         var menu = sorts + [order, viewMode, select]
         if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited {

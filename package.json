@@ -36,8 +36,8 @@
     "test:upload-integrity": "bash scripts/test-upload-integrity.sh",
     "dev:mobile": "yarn workspace @imadeo/mobile start",
     "dev:android": "yarn workspace @imadeo/mobile android",
-    "dev:ios": "yarn workspace @imadeo/mobile ios",
-    "release:ios": "yarn workspace @imadeo/mobile release:ios",
+    "dev:ios": "bash native-ios/scripts/run.sh",
+    "release:ios": "bash native-ios/scripts/release.sh",
     "release:android": "yarn workspace @imadeo/mobile release:android"
   },
   "devDependencies": {
