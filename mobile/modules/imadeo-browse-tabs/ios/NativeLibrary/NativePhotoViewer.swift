@@ -5,18 +5,17 @@ import AVKit
 
 /** Native paging and zoom do not cross a JavaScript bridge or share gesture ownership. */
 @MainActor public final class NativePhotoViewer: UIViewController, UIPageViewControllerDataSource,
-    UIPageViewControllerDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    UIPageViewControllerDelegate {
     private let chrome = PhotoViewerChrome()
     private var assets: [PHAsset]
     private var index: Int
     private let host: NativeLibraryHost
     private let pages = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
     private let images = PHCachingImageManager()
-    private var strip: UICollectionView!
-    private var pendingIndex: Int?
+    private let strip = PhotoFilmstrip()
     private var chromeHidden = false
-    private var visibleCanvas: [NSLayoutConstraint] = []
-    private var fullCanvas: [NSLayoutConstraint] = []
+    private var pageTransitioning = false
+    private var queuedIndex: Int?
     public init(assets: [PHAsset], start: Int, host: NativeLibraryHost) {
         self.assets = assets; self.index = min(max(0, start), max(0, assets.count - 1)); self.host = host
         super.init(nibName: nil, bundle: nil)
@@ -27,47 +26,48 @@ import AVKit
         pages.dataSource = self; pages.delegate = self
         addChild(pages); view.addSubview(pages.view); pages.didMove(toParent: self); pages.view.translatesAutoresizingMaskIntoConstraints = false
         chrome.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(chrome)
-        visibleCanvas = [pages.view.topAnchor.constraint(equalTo: chrome.heading.bottomAnchor, constant: 8), pages.view.bottomAnchor.constraint(equalTo: chrome.stripGlass.topAnchor, constant: -12)]
-        fullCanvas = [pages.view.topAnchor.constraint(equalTo: view.topAnchor), pages.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)]
-        NSLayoutConstraint.activate(visibleCanvas)
         NSLayoutConstraint.activate([chrome.leadingAnchor.constraint(equalTo: view.leadingAnchor), chrome.trailingAnchor.constraint(equalTo: view.trailingAnchor), chrome.topAnchor.constraint(equalTo: view.topAnchor), chrome.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            pages.view.topAnchor.constraint(equalTo: view.topAnchor), pages.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             pages.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), pages.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)])
         pages.view.accessibilityIdentifier = "photo-viewer-canvas"
-        let layout = UICollectionViewFlowLayout(); layout.scrollDirection = .horizontal; layout.minimumLineSpacing = 2; layout.sectionInset = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
-        strip = UICollectionView(frame: .zero, collectionViewLayout: layout); strip.backgroundColor = .clear
-        strip.dataSource = self; strip.delegate = self; strip.showsHorizontalScrollIndicator = false
-        strip.register(NativePhotoCell.self, forCellWithReuseIdentifier: NativePhotoCell.reuseID)
+        strip.requestImage = { [weak self] at, completion in
+            guard let self, self.assets.indices.contains(at) else { return nil }
+            let options = PHImageRequestOptions(); options.deliveryMode = .opportunistic; options.resizeMode = .fast; options.isNetworkAccessAllowed = true
+            let request = self.images.requestImage(for: self.assets[at], targetSize: CGSize(width: 108, height: 96), contentMode: .aspectFill, options: options) { result, _ in completion(result) }
+            return { [weak self] in self?.images.cancelImageRequest(request) }
+        }
+        strip.onSelect = { [weak self] at in self?.show(at, animated: false) }
         strip.translatesAutoresizingMaskIntoConstraints = false; chrome.stripGlass.contentView.addSubview(strip)
         NSLayoutConstraint.activate([strip.leadingAnchor.constraint(equalTo: chrome.stripGlass.contentView.leadingAnchor), strip.trailingAnchor.constraint(equalTo: chrome.stripGlass.contentView.trailingAnchor), strip.topAnchor.constraint(equalTo: chrome.stripGlass.contentView.topAnchor), strip.bottomAnchor.constraint(equalTo: chrome.stripGlass.contentView.bottomAnchor)])
         chrome.close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         show(index, animated: false)
     }
     public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); updateActions() }
-    public override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); centerStrip() }
     private func page(_ at: Int) -> NativeMediaPage? {
         guard assets.indices.contains(at) else { return nil }
         let page = NativeMediaPage(asset: assets[at], index: at, autoplay: host.autoplayVideos)
         page.onZoomChanged = { [weak self] zoomed in
             self?.pages.view.subviews.compactMap { $0 as? UIScrollView }.forEach { $0.isScrollEnabled = !zoomed }
         }
+        page.onVideoActive = { [weak self] in self?.setChromeHidden(false) }
         page.onTap = { [weak self] in
-            guard let self else { return }; self.chromeHidden.toggle()
-            NSLayoutConstraint.deactivate(self.chromeHidden ? self.visibleCanvas : self.fullCanvas)
-            NSLayoutConstraint.activate(self.chromeHidden ? self.fullCanvas : self.visibleCanvas)
-            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) { self.chrome.alpha = self.chromeHidden ? 0 : 1; self.view.layoutIfNeeded() }
+            guard let self else { return }; self.setChromeHidden(!self.chromeHidden)
         }
         return page
     }
+    private func setChromeHidden(_ hidden: Bool) {
+        // Video owns playback taps; the app's exit control must never depend on those taps.
+        let hidden = hidden && assets.indices.contains(index) && assets[index].mediaType != .video
+        chromeHidden = hidden
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) { self.chrome.alpha = hidden ? 0 : 1 }
+    }
     private func show(_ at: Int, animated: Bool) {
+        if pageTransitioning { queuedIndex = at; return }
         guard let next = page(at) else { return }
         let direction: UIPageViewController.NavigationDirection = at >= index ? .forward : .reverse
         pages.view.subviews.compactMap { $0 as? UIScrollView }.forEach { $0.isScrollEnabled = true }
-        index = at; pages.setViewControllers([next], direction: direction, animated: animated)
-        updateActions(); strip.reloadData(); centerStrip()
-    }
-    private func centerStrip() {
-        guard assets.indices.contains(index), strip.bounds.width > 0 else { return }
-        strip.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: false)
+        index = at; if assets[at].mediaType == .video { setChromeHidden(false) }; pages.setViewControllers([next], direction: direction, animated: animated)
+        updateActions(); strip.update(count: assets.count, selection: index)
     }
     private func updateActions() {
         guard assets.indices.contains(index) else { return }
@@ -117,22 +117,17 @@ import AVKit
     }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index - 1) }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index + 1) }
+    public func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+        pageTransitioning = true
+        if (pendingViewControllers.first as? NativeMediaPage)?.asset.mediaType == .video { setChromeHidden(false) }
+    }
     public func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+        pageTransitioning = false
+        if let queuedIndex { self.queuedIndex = nil; show(queuedIndex, animated: false); return }
         guard completed, let current = pages.viewControllers?.first as? NativeMediaPage else { return }
-        index = current.index; updateActions(); strip.reloadData(); centerStrip()
+        index = current.index; if assets[index].mediaType == .video { setChromeHidden(false) }; updateActions(); strip.update(count: assets.count, selection: index)
     }
-    public func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { assets.count }
-    public func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: NativePhotoCell.reuseID, for: path) as! NativePhotoCell
-        let scale = collectionView.traitCollection.displayScale
-        cell.configure(assets[path.item], manager: images, list: false, selected: false, backedUp: false, pixelSize: CGSize(width: 36 * scale, height: 32 * scale))
-        cell.contentView.layer.cornerRadius = LibraryTheme.radiusSm; cell.contentView.clipsToBounds = true
-        cell.contentView.layer.borderColor = LibraryTheme.text.cgColor; cell.contentView.layer.borderWidth = path.item == index ? 2 : 0
-        cell.accessibilityValue = path.item == index ? "Current photo" : nil
-        return cell
-    }
-    public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt path: IndexPath) -> CGSize { CGSize(width: path.item == index ? 36 : 20, height: 32) }
-    public func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) { show(path.item, animated: abs(path.item - index) == 1) }
+
 }
 
 @MainActor private final class NativeMediaPage: UIViewController, UIScrollViewDelegate {
@@ -140,6 +135,7 @@ import AVKit
     let asset: PHAsset
     let autoplay: Bool
     var onTap: (() -> Void)?
+    var onVideoActive: (() -> Void)?
     var onZoomChanged: ((Bool) -> Void)?
     private var isActive = false
     private let scroll = UIScrollView()
@@ -147,7 +143,7 @@ import AVKit
     private let spinner = UIActivityIndicatorView(style: .large)
     private var request: PHImageRequestID = PHInvalidImageRequestID
     private let manager = PHImageManager.default()
-    private var video: AVPlayerViewController?
+    private var video: NativeInlineVideoController?
     private var requestedSize = CGSize.zero
     init(asset: PHAsset, index: Int, autoplay: Bool) { self.asset = asset; self.index = index; self.autoplay = autoplay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -156,6 +152,7 @@ import AVKit
         super.viewDidLoad(); view.backgroundColor = LibraryTheme.viewer
         scroll.delegate = self; scroll.minimumZoomScale = 1; scroll.maximumZoomScale = 5; scroll.contentInsetAdjustmentBehavior = .never
         scroll.showsVerticalScrollIndicator = false; scroll.showsHorizontalScrollIndicator = false
+        image.isAccessibilityElement = true; image.accessibilityLabel = "Photo"; image.accessibilityIdentifier = "viewer-image"
         image.contentMode = .scaleAspectFit; scroll.addSubview(image); view.addSubview(scroll); view.addSubview(spinner)
         spinner.startAnimating()
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped)); scroll.addGestureRecognizer(tap)
@@ -166,18 +163,20 @@ import AVKit
                 Task { @MainActor in
                     guard let self else { return }; self.spinner.stopAnimating()
                     guard let item else { self.showFailure(info); return }
-                    let player = AVPlayerViewController(); player.player = AVPlayer(playerItem: item)
+                    let player = NativeInlineVideoController(player: AVPlayer(playerItem: item))
                     self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
-                    player.view.frame = self.view.bounds; player.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; self.video = player
+                    player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()
                     if self.isActive && self.autoplay { player.player?.play() }
                 }
             }
         }
     }
-    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); isActive = true; if autoplay { video?.player?.play() } }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); isActive = true; if asset.mediaType == .video { onVideoActive?() }; if autoplay { video?.player?.play() } }
     override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); isActive = false; video?.player?.pause() }
     override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews(); scroll.frame = view.bounds; spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        super.viewDidLayoutSubviews(); scroll.frame = view.bounds
+        video?.view.frame = view.bounds.inset(by: UIEdgeInsets(top: view.safeAreaInsets.top + 68, left: 0, bottom: view.safeAreaInsets.bottom + 116, right: 0))
+        spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         if scroll.zoomScale == 1 { image.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size }
         guard asset.mediaType != .video, view.bounds.width > 0, view.bounds.size != requestedSize else { return }
         requestedSize = view.bounds.size

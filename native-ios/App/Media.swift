@@ -143,7 +143,7 @@ struct RemoteMediaPage: View {
     @State private var retry = 0
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
-        if let player = playback.player { VideoPlayer(player: player) }
+        if let player = playback.player { InlineVideo(player: player).padding(.top, 68).padding(.bottom, 116) }
         else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }
@@ -170,4 +170,10 @@ struct AssetDetails: View {
         let exif = value["exifInfo"]
         ForEach([("make", "Camera make"), ("model", "Camera model"), ("lensModel", "Lens"), ("iso", "ISO"), ("fNumber", "Aperture"), ("exposureTime", "Exposure"), ("focalLength", "Focal length"), ("exifImageWidth", "Width"), ("exifImageHeight", "Height"), ("fileSizeInByte", "File size")], id: \.0) { key, title in if !exif[key].text.isEmpty { LabeledContent(title, value: exif[key].text) } }
     }.imadeoPage().navigationTitle("Details").task { value = (try? await store.api.json("/assets/\(item.id)")) ?? item.value } }
+}
+
+struct InlineVideo: UIViewControllerRepresentable {
+    let player: AVPlayer
+    func makeUIViewController(context: Context) -> NativeInlineVideoController { NativeInlineVideoController(player: player) }
+    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player) }
 }

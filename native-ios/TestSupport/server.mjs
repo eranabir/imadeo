@@ -1,9 +1,10 @@
 import http from 'node:http';
 import {readFileSync,writeFileSync} from 'node:fs';
 const image=readFileSync(new URL('../../mobile/assets/icon.png',import.meta.url));
+const video=readFileSync(new URL('./video.mp4',import.meta.url));
 const events=[], uploaded=new Set(), excluded=new Set();
-let favorite=false, vault=false, failUpload=false;
-const asset=n=>({id:'native-'+n,ownerId:'native-user',type:'IMAGE',originalFileName:'Native photo '+n+'.png',localDateTime:'2026-12-01T10:00:00Z',isFavorite:favorite,rotation:0,visibility:'TIMELINE',faces:[{id:'face-'+n}]});
+let favorite=false, vault=false, failUpload=false, videoMode=false;
+const asset=n=>({id:'native-'+n,ownerId:'native-user',type:videoMode&&n===1?'VIDEO':'IMAGE',originalFileName:videoMode&&n===1?'Native video.mp4':'Native photo '+n+'.png',localDateTime:'2026-12-01T10:00:00Z',isFavorite:favorite,rotation:0,visibility:'TIMELINE',faces:[{id:'face-'+n}]});
 const folder={id:'folder-a',name:'Native folder',isLocked:false};const album={id:'album-a',albumName:'Native album'};
 const subject={id:'subject-a',name:'Native person',kind:'PERSON',faceCount:2};
 const token='header.'+Buffer.from(JSON.stringify({sub:'native-user',exp:Math.floor(Date.now()/1000)+36000})).toString('base64url')+'.signature';
@@ -13,7 +14,9 @@ const server=http.createServer(async(req,res)=>{
  if((req.headers['content-type']??'').includes('application/json')){try{event.body=JSON.parse(bytes)}catch{}}
  events.push(event);writeFileSync('/tmp/imadeo-full-native-network.json',JSON.stringify(events,null,2));
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))};
- if(url.pathname==='/__reset'){uploaded.clear();excluded.clear();favorite=false;vault=false;failUpload=false;return json({ok:true})}
+ if(url.pathname==='/__reset'){uploaded.clear();excluded.clear();favorite=false;vault=false;failUpload=false;videoMode=false;return json({ok:true})}
+ if(url.pathname==='/__video'){videoMode=true;return json({ok:true})}
+ if(url.pathname==='/__uploaded')return json([...uploaded]);
  if(url.pathname==='/__fail-upload'){failUpload=true;return json({ok:true})}
  if(url.pathname==='/api')return json({version:'1.0.1'});
  if(url.pathname==='/api/auth/registration')return json({allowed:true,isFirstUser:false});
@@ -33,6 +36,7 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/auth/vault')return json({isConfigured:true,isUnlocked:vault,unlockedUntil:vault?new Date(Date.now()+600000).toISOString():null});
  if(url.pathname==='/api/auth/vault/unlock'){vault=true;return json({isUnlocked:true,unlockedUntil:new Date(Date.now()+600000).toISOString()})}
  if(url.pathname==='/api/auth/vault/lock'){vault=false;return json({successful:true})}
+ if(url.pathname.startsWith('/api/assets/native-1/')&&(url.pathname.endsWith('/video')||url.pathname.endsWith('/original'))&&videoMode){res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':video.length});res.end(video);return}
  if(url.pathname.endsWith('/thumbnail')||url.pathname.endsWith('/thumbnail.jpg')||url.pathname.endsWith('/original')||url.pathname.endsWith('/download')){res.writeHead(200,{'Content-Type':'image/png'});res.end(image);return}
  if(url.pathname==='/api/assets/backed-up')return json([...uploaded]);
  if(url.pathname==='/api/assets/backup-exclusions')return json([...excluded]);

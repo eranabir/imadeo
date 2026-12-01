@@ -22,7 +22,8 @@ import PhotosUI
     private let header = LibraryPageHeader()
     private let dateBadge = UIButton(type: .system)
     private var badgeDay: String?
-    private var daySections: [(String, [String])] = []
+    private var dayGroups: [String: [String]] = [:]
+    private var dayByID: [String: String] = [:]
     private let permissionView = UIStackView()
     private let permissionLabel = UILabel()
     private let refresh = UIRefreshControl()
@@ -59,7 +60,7 @@ import PhotosUI
         NSLayoutConstraint.activate([dateBadge.leadingAnchor.constraint(equalTo: collection.leadingAnchor, constant: 16), dateBadge.topAnchor.constraint(equalTo: collection.topAnchor, constant: 6), dateBadge.trailingAnchor.constraint(lessThanOrEqualTo: collection.trailingAnchor, constant: -16)])
         dateBadge.addAction(UIAction { [weak self] _ in
             guard let self, self.selecting, let day = self.badgeDay else { return }
-            let ids = self.daySections.first { $0.0 == day }?.1 ?? []
+            let ids = self.dayGroups[day] ?? []
             if ids.allSatisfy({ self.selected.contains($0) }) { self.selected.subtract(ids) } else { self.selected.formUnion(ids) }
             self.updateActions(); self.refreshCells()
         }, for: .touchUpInside)
@@ -103,11 +104,12 @@ import PhotosUI
             let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
             guard status == .authorized || status == .limited else { self.reload(); return }
             self.assets = index.assets
-            self.daySections = index.sections
+            self.dayGroups = Dictionary(uniqueKeysWithValues: index.sections)
+            self.dayByID = Dictionary(uniqueKeysWithValues: index.sections.flatMap { day, ids in ids.map { ($0, day) } })
             self.byID = Dictionary(uniqueKeysWithValues: index.assets.map { ($0.localIdentifier, $0) })
             self.selected = LibrarySelection.surviving(self.selected, available: Set(self.byID.keys))
             var snapshot = NSDiffableDataSourceSnapshot<String, String>()
-            for (section, ids) in index.sections { snapshot.appendSections([section]); snapshot.appendItems(ids, toSection: section) }
+            snapshot.appendSections(["all"]); snapshot.appendItems(index.assets.map(\.localIdentifier), toSection: "all")
             self.data.apply(snapshot, animatingDifferences: false) { [weak self] in self?.updateDateBadge() }; self.refresh.endRefreshing(); self.updateActions()
             let empty = UILabel(); empty.text = "No photos to show"; empty.textColor = LibraryTheme.muted; empty.textAlignment = .center
             self.collection.backgroundView = self.assets.isEmpty ? empty : nil
@@ -134,7 +136,10 @@ import PhotosUI
         }
         let backup = UIBarButtonItem(image: UIImage(systemName: "icloud.and.arrow.up"), primaryAction: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
         backup.accessibilityLabel = "Back up"; backup.isEnabled = !selecting || !selected.isEmpty
-        let send = LibraryPageHeader.button("icloud.and.arrow.up", label: "Back up", action: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
+        let backupAction = UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) }
+        let send = selecting
+            ? LibraryPageHeader.textButton("Back up (\(selected.count))", label: "Back up", action: backupAction)
+            : LibraryPageHeader.button("icloud.and.arrow.up", label: "Back up", action: backupAction)
         send.isEnabled = !selecting || !selected.isEmpty
         let options = LibraryPageHeader.button("ellipsis", label: "Library options", menu: UIMenu(children: menu))
         let selection = LibraryPageHeader.textButton(selecting ? "Done" : "Select", label: selecting ? "Done selecting" : "Select photos", action: select)
@@ -158,8 +163,8 @@ import PhotosUI
             return a == b ? $0.item < $1.item : a < b
         }
         let path = visible.first(where: { (collection.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > top })
-        guard let path, daySections.indices.contains(path.section) else { dateBadge.isHidden = true; return }
-        let (day, ids) = daySections[path.section]; badgeDay = day
+        guard let path, let id = data.itemIdentifier(for: path), let day = dayByID[id] else { dateBadge.isHidden = true; return }
+        let ids = dayGroups[day] ?? []; badgeDay = day
         if dateBadge.configuration?.title != day { dateBadge.configuration?.title = day }
         dateBadge.configuration?.image = selecting ? UIImage(systemName: ids.allSatisfy { selected.contains($0) } ? "checkmark.circle.fill" : "circle") : nil
         dateBadge.configuration?.imagePadding = 6

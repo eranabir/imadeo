@@ -153,3 +153,29 @@ backup, sharing and deletion available. Full-width date headings are replaced by
 a floating glass date badge: hidden at the initial scroll position, persistent
 when scrolled away, and updated from the row at the top. In selection mode the
 badge selects/deselects that day's photos without opening the viewer.
+
+### Stable grids, scrubbing and video exit
+
+Timelines now pack photos continuously across dates. Day membership remains
+available to the floating badge for selection, without creating partial rows.
+The Library's selection action explicitly reads `Back up (N)` and the UI test
+verifies that exactly the chosen two assets reach the fixture server.
+
+Both viewers use `PhotoFilmstrip`, a virtualized UIKit collection with fixed
+thumbnail slots, cancellable image requests and native scroll physics. Selection
+updates the border without reloading the row or changing its geometry. User
+scrolling owns its offset; parent layouts and metadata updates cannot recenter
+it. Scrubbing coalesces previews to the latest index, and pager transitions keep
+only the latest requested destination. Remote page requests are coalesced too.
+Glass action groups are retained between photos rather than reconstructed.
+The media canvas remains fixed when controls fade in or out.
+
+Video uses `NativeInlineVideoController` with an AVPlayerLayer and native glass
+play/pause, seeking, time, mute, AirPlay and full-screen actions. Inline playback
+controls stay outside the app header/filmstrip, so toggling them cannot cover the
+viewer exit. Full-screen playback uses the system AVPlayerViewController.
+
+Settings and Account follow Triplogy's scrollable section-card composition:
+12-point page padding and inner gaps, 16-point card gaps/padding, fixed icon
+frames and full-width account actions. `SettingsPage`, `SettingsCard` and shared
+row/action components consume Imadeo's existing palette and radius tokens.

@@ -30,7 +30,7 @@ final class AppUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["Account"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Account"].firstMatch.press()
-        XCTAssertTrue(app.staticTexts["Email, native@test.imadeo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["native@test.imadeo"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Library"].firstMatch.press()
         app.buttons["Settings"].firstMatch.press()
         XCTAssertTrue(app.navigationBars["Account"].exists, "Settings navigation survives a tab switch")
@@ -45,7 +45,7 @@ final class AppUITests: XCTestCase {
     func testNativeSinglePhotoBackupStreamsToServerAndReportsSuccess() {
         let app = login()
         app.buttons["Library"].firstMatch.press()
-        let cell = app.collectionViews.cells.firstMatch
+        let cell = app.collectionViews["device-library-grid"].cells.matching(NSPredicate(format: "label != %@ AND value == %@", "video.mp4", "Not backed up")).firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 15)); cell.press()
         let actions = app.buttons["Photo actions"].firstMatch
         XCTAssertTrue(actions.waitForExistence(timeout: 5)); actions.press()
@@ -83,6 +83,94 @@ final class AppUITests: XCTestCase {
             if title == "Settings" { XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5)) }
             let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = title + " light"; attachment.lifetime = .keepAlways; add(attachment)
         }
+    }
+    private func fixture(_ path: String) {
+        let ready = expectation(description: path)
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/" + path)!) { _, _, _ in ready.fulfill() }.resume()
+        wait(for: [ready], timeout: 5)
+    }
+    func testSelectedPhotosBackUpOnlyTheSelection() {
+        let app = login()
+        let grid = app.collectionViews["device-library-grid"]
+        XCTAssertTrue(grid.cells.element(boundBy: 1).waitForExistence(timeout: 10))
+        app.buttons["Select photos"].firstMatch.press()
+        grid.cells.element(boundBy: 0).press(); grid.cells.element(boundBy: 1).press()
+        XCTAssertTrue(app.staticTexts["2 selected"].exists)
+        app.buttons["Back up"].firstMatch.press()
+        XCTAssertTrue(app.staticTexts["2 items backed up."].waitForExistence(timeout: 30))
+        let uploaded = expectation(description: "Exactly the two selected assets were sent")
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/__uploaded")!) { data, _, _ in
+            let ids = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] }
+            XCTAssertEqual(ids?.count, 2); uploaded.fulfill()
+        }.resume()
+        wait(for: [uploaded], timeout: 5)
+    }
+    func testVideoKeepsExitControlAfterHiddenPhoto() {
+        let app = login()
+        let grid = app.collectionViews["device-library-grid"]
+        XCTAssertTrue(grid.cells["video.mp4"].waitForExistence(timeout: 10))
+        grid.cells["video.mp4"].firstMatch.press()
+        let canvas = app.otherElements["photo-viewer-canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        let close = app.buttons["Close"].firstMatch
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(close.isHittable)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(close.isHittable)
+        let expand = app.buttons["Full-screen video"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 5)); expand.press()
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 2) { done.press() } else { app.buttons["Close"].firstMatch.press() }
+        XCTAssertTrue(app.buttons["Photo actions"].firstMatch.waitForExistence(timeout: 5))
+        close.press()
+        XCTAssertTrue(grid.waitForExistence(timeout: 5))
+        fixture("__video")
+        app.buttons["Browse"].firstMatch.press()
+        app.buttons["Native photo 0.png"].firstMatch.press()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); canvas.swipeLeft()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 5), .completed)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(close.isHittable); close.press()
+        XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
+    }
+    func testSettingsAndAccountUseSharedSectionCards() {
+        let app = login(); app.buttons["Settings"].firstMatch.press()
+        let overview = app.otherElements["settings-card-Account & library"]
+        let backup = app.otherElements["settings-card-Backup"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 5)); XCTAssertTrue(backup.exists)
+        XCTAssertEqual(overview.frame.minX, backup.frame.minX, accuracy: 1)
+        XCTAssertEqual(overview.frame.width, backup.frame.width, accuracy: 1)
+        XCTAssertEqual(backup.frame.minY - overview.frame.maxY, 16, accuracy: 2)
+        let settings = XCTAttachment(screenshot: app.screenshot()); settings.name = "Triplogy-style Imadeo Settings"; settings.lifetime = .keepAlways; add(settings)
+        app.buttons["Account"].firstMatch.press()
+        XCTAssertTrue(app.otherElements["settings-card-Profile"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Change password"].exists)
+        XCTAssertTrue(app.buttons["Sign out"].exists); XCTAssertTrue(app.buttons["Delete account"].exists)
+        let account = XCTAttachment(screenshot: app.screenshot()); account.name = "Triplogy-style Imadeo Account"; account.lifetime = .keepAlways; add(account)
+        app.buttons["Change password"].press()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5)); app.buttons["Cancel"].press()
+    }
+    func testLibraryRowsRemainPackedAcrossDates() {
+        let app = login()
+        let grid = app.collectionViews["device-library-grid"]
+        XCTAssertTrue(grid.cells.element(boundBy: 5).waitForExistence(timeout: 10))
+        let first = grid.cells.element(boundBy: 0).frame
+        let columns = Int(round(grid.frame.width / first.width))
+        for index in 1..<min(columns, 5) { XCTAssertEqual(grid.cells.element(boundBy: index).frame.minY, first.minY, accuracy: 1, "A new date must not start a short row") }
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Packed continuous Library grid"; proof.lifetime = .keepAlways; add(proof)
+    }
+    func testFilmstripScrollsWithoutSnappingBackOnSelection() {
+        let app = login(); app.buttons["Browse"].firstMatch.press()
+        app.buttons["Native photo 0.png"].firstMatch.press()
+        let strip = app.collectionViews["photo-viewer-filmstrip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 5))
+        strip.swipeLeft()
+        guard let target = strip.cells.allElementsBoundByIndex.first(where: { $0.isHittable && strip.frame.contains($0.frame) && $0.label != "Photo 1" }) else { XCTFail("Scrubbing should reveal later photos"); return }
+        let label = target.label
+        target.press()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Current photo"), object: strip.cells[label])], timeout: 5), .completed)
+        XCTAssertTrue(app.images["viewer-image"].waitForExistence(timeout: 10))
     }
     func testTimelineUsesFloatingDateBadge() {
         let app = login()
@@ -134,7 +222,7 @@ final class AppUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = login()
         for local in [true, false] {
-            if local { app.collectionViews["device-library-grid"].cells.firstMatch.press() }
+            if local { app.collectionViews["device-library-grid"].cells.matching(NSPredicate(format: "label != %@", "video.mp4")).firstMatch.press() }
             else { app.buttons["Browse"].firstMatch.press(); app.buttons["Native photo 0.png"].firstMatch.press() }
             let close = app.buttons["Close"].firstMatch
             XCTAssertTrue(close.waitForExistence(timeout: 10))
@@ -153,8 +241,11 @@ final class AppUITests: XCTestCase {
             if !local { let image = app.images["viewer-image"]; XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 150); XCTAssertGreaterThan(image.frame.width, 150); print("SERVER_IMAGE_BOUNDS", image.frame); let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Server before chrome animation"; proof.lifetime = .keepAlways; add(proof) }
             let canvas = app.otherElements["photo-viewer-canvas"]
             XCTAssertTrue(canvas.exists)
+            let originalImage = app.images["viewer-image"].frame
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
+            XCTAssertEqual(app.images["viewer-image"].frame.minY, originalImage.minY, accuracy: 1)
+            XCTAssertEqual(app.images["viewer-image"].frame.height, originalImage.height, accuracy: 1)
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
             if !local {
@@ -189,7 +280,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Native album"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["browse-Photos"].press()
         app.buttons["Native photo 0.png"].firstMatch.press()
-        let strip = app.scrollViews["photo-viewer-filmstrip"]
+        let strip = app.collectionViews["photo-viewer-filmstrip"]
         XCTAssertTrue(strip.waitForExistence(timeout: 10))
         // UIKit includes the home-indicator inset in the scroll view accessibility frame.
         let canvas = app.otherElements["photo-viewer-canvas"]

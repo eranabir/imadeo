@@ -34,22 +34,19 @@ struct GalleryView: View {
         return result
     }
     private var badgeDay: MediaDay? {
-        let top = dayPositions.filter { $0.value <= 6 }.max { $0.value < $1.value }?.key
-            ?? dayPositions.min { $0.value < $1.value }?.key
-        return sections.first { $0.day == top } ?? sections.first
+        let positioned = items.compactMap { item -> (Item, CGFloat)? in dayPositions[item.id].map { (item, $0) } }
+        let underTop = positioned.filter { $0.1 <= 6 }.max { $0.1 < $1.1 }
+        guard let item = (underTop ?? positioned.min { $0.1 < $1.1 })?.0 else { return sections.first }
+        return sections.first { $0.items.contains { $0.id == item.id } }
     }
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if let error { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.danger)); Button("Retry") { Task { await load(reset: true) } } }
-                ForEach(sections, id: \.day) { section in
-                    VStack(spacing: 2) {
-                    if store.listView {
-                        ForEach(section.items) { item in tile(item).frame(height: 80).task { if item.id == items.last?.id { await load() } } }
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 2) { ForEach(section.items) { item in tile(item).aspectRatio(1, contentMode: .fit).task { if item.id == items.last?.id { await load() } } } }
-                    }
-                    }.background { GeometryReader { geometry in Color.clear.preference(key: GalleryDayPositions.self, value: [section.day: geometry.frame(in: .named("photo-timeline")).minY]) } }
+                if store.listView {
+                    LazyVStack(spacing: 2) { ForEach(items) { item in timelineTile(item).frame(height: 80) } }
+                } else {
+                    LazyVGrid(columns: columns, spacing: 2) { ForEach(items) { item in timelineTile(item).aspectRatio(1, contentMode: .fit) } }
                 }
                 if loading { ProgressView().frame(maxWidth: .infinity) }
                 if items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
@@ -57,7 +54,7 @@ struct GalleryView: View {
         }.accessibilityIdentifier("server-photo-grid").coordinateSpace(name: "photo-timeline")
             .onPreferenceChange(GalleryDayPositions.self) { dayPositions = $0 }
             .overlay(alignment: .topLeading) {
-                if sort == "date", let day = badgeDay, selecting || (dayPositions[sections.first?.day ?? ""] ?? -.infinity) < -12 {
+                if sort == "date", let day = badgeDay, selecting || (dayPositions[items.first?.id ?? ""] ?? -.infinity) < -12 {
                     Button {
                         let ids = Set(day.items.map(\.id))
                         if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
@@ -82,6 +79,10 @@ struct GalleryView: View {
             }
             .refreshable { await load(reset: true) }.task(id: identity) { await load(reset: true) }
             .fullScreenCover(item: $viewer) { route in ServerViewer(items: route.items, start: route.index, total: route.total, path: route.path, itemsKey: route.itemsKey) }
+    }
+    private func timelineTile(_ item: Item) -> some View {
+        tile(item).background { GeometryReader { geometry in Color.clear.preference(key: GalleryDayPositions.self, value: [item.id: geometry.frame(in: .named("photo-timeline")).minY]) } }
+            .task { if item.id == items.last?.id { await load() } }
     }
     private func tile(_ item: Item) -> some View {
         Button {

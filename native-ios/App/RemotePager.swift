@@ -5,7 +5,7 @@ import SwiftUI
     @Published var total: Int
     @Published var selected: Int
     @Published var errors: [Int: String] = [:]
-    private var loading: Set<Int> = []
+    private var loading: [Int: Task<Void, Never>] = [:]
     let path: String
     let api: API
     let itemsKey: String
@@ -14,14 +14,18 @@ import SwiftUI
     }
     func load(_ index: Int, refresh: Bool = false) async {
         guard index >= 0 && index < total, !path.isEmpty, refresh || values[index] == nil else { return }
-        let page = index / 60 + 1; guard !loading.contains(page) else { return }; loading.insert(page); defer { loading.remove(page) }
-        do {
-            let result = try await api.json(path + (path.contains("?") ? "&" : "?") + "size=60&page=\(page)")
-            try Task.checkCancellation()
-            for (offset, value) in result[itemsKey].items.enumerated() { values[(page - 1) * 60 + offset] = Item(value) }
-            if result["pagination"]["total"].count > 0 { total = result["pagination"]["total"].count }
-            errors[index] = nil
-        } catch { if !Task.isCancelled { errors[index] = error.localizedDescription } }
+        let page = index / 60 + 1
+        if let pending = loading[page] { await pending.value; return }
+        let task = Task { @MainActor in
+            do {
+                let result = try await api.json(path + (path.contains("?") ? "&" : "?") + "size=60&page=\(page)")
+                for (offset, value) in result[itemsKey].items.enumerated() { values[(page - 1) * 60 + offset] = Item(value) }
+                if result["pagination"]["total"].count > 0 { total = result["pagination"]["total"].count }
+                errors[index] = nil
+            } catch { errors[index] = error.localizedDescription }
+        }
+        loading[page] = task
+        await task.value; loading[page] = nil
     }
 }
 struct ServerViewer: View {
@@ -32,7 +36,6 @@ struct ServerViewer: View {
     init(items: [Item], start: Int, total: Int = 0, path: String = "", itemsKey: String = "items") {
         _at = State(initialValue: start); _data = StateObject(wrappedValue: RemotePages(items: items, start: start, total: total, path: path, itemsKey: itemsKey))
     }
-    private var strip: Range<Int> { max(0, at - 30)..<min(data.total, at + 31) }
     @State private var sharing: ActivityFiles?
     @State private var details = false
     @State private var trash = false
@@ -41,7 +44,7 @@ struct ServerViewer: View {
     private var date: Date? { current.flatMap { ISO8601DateFormatter().date(from: $0["localDateTime"].text) ?? ISO8601DateFormatter().date(from: $0["createdAt"].text) } }
     var body: some View {
         ZStack {
-            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation(.easeInOut(duration: 0.2)) { chromeHidden.toggle() } }).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("photo-viewer-canvas")
+            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation(.easeInOut(duration: 0.2)) { chromeHidden.toggle() } }, onVideo: { chromeHidden = false }).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("photo-viewer-canvas")
             VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button("Close", systemImage: "chevron.left") { dismiss() }.labelStyle(.iconOnly).viewerControl()
@@ -53,18 +56,7 @@ struct ServerViewer: View {
             }.padding(.horizontal, 16).frame(height: 52).padding(.top, 8).opacity(chromeHidden ? 0 : 1).accessibilityIdentifier("photo-viewer-header")
             Spacer(minLength: 0)
             VStack(spacing: 12) {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal) { LazyHStack(spacing: 2) {
-                        ForEach(strip, id: \.self) { index in
-                            Button { at = index } label: {
-                                Group { if let item = data.values[index] { ServerThumbnail(path: "/assets/\(item.id)/thumbnail") } else { Color(uiColor: LibraryTheme.surface) } }
-                                    .frame(width: at == index ? 36 : 20, height: 32).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
-                                    .overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusSm).stroke(at == index ? Color(uiColor: LibraryTheme.text) : .clear, lineWidth: 2) }
-                            }.buttonStyle(.plain).id(index).accessibilityLabel("Photo \(index + 1)").accessibilityValue(at == index ? "Current photo" : "").task { await data.load(index) }
-                        }
-                    }.padding(.horizontal, 8).padding(.vertical, 6) }.scrollIndicators(.hidden).frame(height: 44).accessibilityIdentifier("photo-viewer-filmstrip")
-                        .onChange(of: at) { _, value in proxy.scrollTo(value, anchor: .center) }.onAppear { proxy.scrollTo(at, anchor: .center) }
-                }
+                ServerFilmstrip(data: data, selection: $at).frame(height: 44)
                 HStack(spacing: 16) {
                     dockButton("Share original", "square.and.arrow.up") { if let item = current { store.run { sharing = ActivityFiles(files: [try await MediaExport.original(item)]) } } }.viewerControl()
                     HStack(spacing: 0) {
@@ -80,7 +72,8 @@ struct ServerViewer: View {
             .sheet(item: $sharing, onDismiss: { if let sharing { MediaExport.clean(sharing.files) }; sharing = nil }) { ShareActivity(files: $0.files) }
             .sheet(isPresented: $details) { if let item = current { NavigationStack { AssetDetails(item: item).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { details = false } } } } } }
             .confirmationDialog("Move to Trash?", isPresented: $trash) { Button("Move to Trash", role: .destructive) { if let item = current { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": .strings([item.id])]); store.libraryChanged(); dismiss() } } } } message: { Text("It can be recovered for 30 days.") }
-            .onChange(of: at) { _, value in data.selected = value }
+            .onChange(of: at) { _, value in data.selected = value; if data.values[value]?["type"].text == "VIDEO" { chromeHidden = false } }
+            .onChange(of: current?["type"].text) { _, type in if type == "VIDEO" { chromeHidden = false } }
             .onChange(of: store.revision) { _, _ in Task { await data.load(at, refresh: true) } }
             .onChange(of: data.total) { _, total in at = min(at, max(0, total - 1)) }
     }
@@ -93,6 +86,7 @@ struct NativeRemotePager: UIViewControllerRepresentable {
     @ObservedObject var data: RemotePages
     @Binding var selection: Int
     var onTap: () -> Void
+    var onVideo: () -> Void
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIViewController(context: Context) -> UIPageViewController {
         let controller = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
@@ -102,17 +96,38 @@ struct NativeRemotePager: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: UIPageViewController, context: Context) {
         context.coordinator.parent = self
+        if context.coordinator.transitioning {
+            if context.coordinator.lastSelection != selection { context.coordinator.queued = selection; context.coordinator.lastSelection = selection }
+            return
+        }
+        context.coordinator.lastSelection = selection
         guard (controller.viewControllers?.first as? IndexedPage)?.index != selection else { return }
         let previous = (controller.viewControllers?.first as? IndexedPage)?.index ?? 0
         controller.setViewControllers([context.coordinator.page(selection)], direction: selection >= previous ? .forward : .reverse, animated: false)
     }
     @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
         var parent: NativeRemotePager
-        init(_ parent: NativeRemotePager) { self.parent = parent }
+        var transitioning = false
+        var queued: Int?
+        var lastSelection: Int
+        init(_ parent: NativeRemotePager) { self.parent = parent; lastSelection = parent.selection }
         func page(_ index: Int) -> IndexedPage { IndexedPage(index: index, data: parent.data, onTap: parent.onTap) }
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { guard let page = controller as? IndexedPage, page.index > 0 else { return nil }; return self.page(page.index - 1) }
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? { guard let page = controller as? IndexedPage, page.index + 1 < parent.data.total else { return nil }; return self.page(page.index + 1) }
-        func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) { guard completed, let page = pageViewController.viewControllers?.first as? IndexedPage else { return }; parent.selection = page.index; parent.data.selected = page.index }
+        func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+            transitioning = true; lastSelection = parent.selection
+            if let page = pendingViewControllers.first as? IndexedPage, parent.data.values[page.index]?["type"].text == "VIDEO" { parent.onVideo() }
+        }
+        func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            transitioning = false
+            if let queued {
+                self.queued = nil
+                pageViewController.setViewControllers([page(queued)], direction: .forward, animated: false)
+                parent.selection = queued; parent.data.selected = queued; return
+            }
+            guard completed, let page = pageViewController.viewControllers?.first as? IndexedPage else { return }
+            parent.selection = page.index; parent.data.selected = page.index
+        }
     }
 }
 @MainActor final class IndexedPage: UIHostingController<RemoteHostPage> {
@@ -147,4 +162,27 @@ private struct ViewerGlassStyle: ViewModifier {
 extension View {
     func viewerControl() -> some View { modifier(ViewerControlStyle()) }
     func viewerGlass(corner: CGFloat) -> some View { modifier(ViewerGlassStyle(corner: corner)) }
+}
+
+/** All server indices share one virtualized, stable native scroll surface. */
+struct ServerFilmstrip: UIViewRepresentable {
+    @ObservedObject var data: RemotePages
+    @Binding var selection: Int
+    func makeUIView(context: Context) -> PhotoFilmstrip {
+        let view = PhotoFilmstrip()
+        view.requestImage = { index, completion in
+            let task = Task { @MainActor in
+                await data.load(index)
+                guard !Task.isCancelled, let item = data.values[index] else { return }
+                let image = try? await NativeImages.shared.image("/assets/\(item.id)/thumbnail", maxSize: 108)
+                guard !Task.isCancelled else { return }; completion(image)
+            }
+            return { task.cancel() }
+        }
+        return view
+    }
+    func updateUIView(_ view: PhotoFilmstrip, context: Context) {
+        view.onSelect = { selection = $0 }
+        view.update(count: data.total, selection: selection)
+    }
 }

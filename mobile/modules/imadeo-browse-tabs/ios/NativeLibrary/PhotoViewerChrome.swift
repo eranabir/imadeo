@@ -11,6 +11,8 @@ import UIKit
     let stripGlass = UIVisualEffectView()
     let toolbarGlass = UIVisualEffectView()
     let heading = UIView()
+    private var actionTargets: [UIButton] = []
+    private var actionButtons: [UIButton] = []
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -47,7 +49,20 @@ import UIKit
         heading.accessibilityIdentifier = "photo-viewer-header"; stripGlass.accessibilityIdentifier = "photo-viewer-filmstrip"; toolbarGlass.accessibilityIdentifier = "photo-viewer-toolbar"
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func setActions(_ buttons: [UIButton]) {
+    func setActions(_ actions: [UIButton]) {
+        actionTargets = actions
+        if actionButtons.count == actions.count, !actions.isEmpty {
+            for (button, action) in zip(actionButtons, actions) {
+                button.configuration?.image = action.configuration?.image; button.accessibilityLabel = action.accessibilityLabel; button.isEnabled = action.isEnabled
+            }
+            return
+        }
+        let buttons = actions.enumerated().map { index, action in
+            let button = UIButton(type: .system); button.configuration = .plain(); button.configuration?.image = action.configuration?.image; button.accessibilityLabel = action.accessibilityLabel
+            button.addAction(UIAction { [weak self] _ in guard let self, self.actionTargets.indices.contains(index) else { return }; self.actionTargets[index].sendActions(for: .touchUpInside) }, for: .touchUpInside)
+            return button
+        }
+        actionButtons = buttons
         toolbar.arrangedSubviews.forEach { toolbar.removeArrangedSubview($0); $0.removeFromSuperview() }
         guard let first = buttons.first, let last = buttons.last else { return }
         for button in [first, last] {

@@ -46,7 +46,10 @@ jobs:
             > /tmp/imadeo-build.log 2>&1
           xcrun simctl install "$device" /tmp/imadeo-ci/Build/Products/Debug-iphonesimulator/Imadeo.app
           xcrun simctl privacy "$device" grant photos app.imadeo.mobile.nativeqa
-          xcrun simctl addmedia "$device" mobile/assets/icon.png
+          mkdir -p /tmp/imadeo-test-photos
+          for index in {1..18}; do cp mobile/assets/icon.png "/tmp/imadeo-test-photos/photo-$index.png"; done
+          xcrun simctl addmedia "$device" /tmp/imadeo-test-photos/*.png
+          xcrun simctl addmedia "$device" native-ios/TestSupport/video.mp4
           node native-ios/TestSupport/server.mjs > /tmp/imadeo-fixture.log 2>&1 &
           fixture=$!
           trap 'kill "$fixture"' EXIT

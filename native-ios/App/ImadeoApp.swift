@@ -166,35 +166,52 @@ struct SettingsView: View {
     @EnvironmentObject var store: AppState
     @State private var statistics = JSON.null
     var body: some View {
-        Form {
-            Section {
-                NavigationLink("Account") { AccountView() }
-                LabeledContent("Photos", value: statistics["images"].text)
-                LabeledContent("Videos", value: statistics["videos"].text)
+        SettingsPage {
+            SettingsCard(title: "Account & library") {
+                SettingsNavigation(title: "Account", symbol: "person.crop.circle") { AccountView() }
+                HStack(spacing: 16) {
+                    statistic("Photos", value: statistics["images"].text, symbol: "photo")
+                    statistic("Videos", value: statistics["videos"].text, symbol: "video")
+                }
                 LabeledContent("Storage used", value: ByteCountFormatter.string(fromByteCount: Int64(statistics["usageInBytes"].text) ?? 0, countStyle: .file))
                 if let bytes = Int64(statistics["disk"]["availableBytes"].text) { LabeledContent("Server space available", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) }
                 if let value = Int64(store.me?["quotaSizeInBytes"].text ?? "") { LabeledContent("Quota", value: ByteCountFormatter.string(fromByteCount: value, countStyle: .file)) }
-            }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-            Section("Backup") {
-                Toggle("Automatic backup", isOn: $store.automaticBackup)
-                Text("Runs when you open Imadeo and when iOS allows background processing. Keep the app open for large backups.").font(.caption).foregroundStyle(.secondary)
-                NavigationLink("Backup progress") { NativeBackupSummary(engine: store.engine) }
-                Toggle("Use mobile data for photos", isOn: $store.cellularPhotos)
-                Toggle("Use mobile data for videos", isOn: $store.cellularVideos)
-            }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-            Section("Appearance") {
-                Picker("Theme", selection: $store.appearance) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") }
-                Toggle("Play videos automatically", isOn: $store.autoplayVideos)
-                Toggle("List view", isOn: $store.listView)
-            }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-            Section("Privacy") {
-                Toggle("Face ID / Touch ID", isOn: Binding(get: { store.biometricLogin }, set: { value in store.run { try await store.setBiometrics(value) } }))
-                NavigationLink("Locked") { LockedView() }
-                Link("Privacy policy", destination: URL(string: "https://imadeo.app/privacy.html")!)
-            }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-            Section { NavigationLink("Manage servers") { ServersView() }; Link("Support", destination: URL(string: "https://imadeo.app/support.html")!) }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-            Section { Text("Imadeo \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").foregroundStyle(.secondary) }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-        }.imadeoPage().navigationTitle("Settings").task { statistics = (try? await store.api.json("/users/me/statistics")) ?? .null; store.refreshAccount() }
+            }
+            SettingsCard(title: "Backup") {
+                SettingsToggle(title: "Automatic backup", symbol: "icloud.and.arrow.up", value: $store.automaticBackup)
+                Text("Runs when you open Imadeo and when iOS allows background processing. Keep the app open for large backups.").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
+                SettingsNavigation(title: "Backup progress", symbol: "arrow.triangle.2.circlepath") { NativeBackupSummary(engine: store.engine) }
+                SettingsToggle(title: "Use mobile data for photos", symbol: "photo", value: $store.cellularPhotos)
+                SettingsToggle(title: "Use mobile data for videos", symbol: "video", value: $store.cellularVideos)
+            }
+            SettingsCard(title: "Preferences") {
+                HStack(spacing: 12) {
+                    SettingsLabel(title: "Theme", symbol: "circle.lefthalf.filled"); Spacer(minLength: 8)
+                    Menu {
+                        Picker("Theme", selection: $store.appearance) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") }
+                    } label: {
+                        HStack(spacing: 8) { Text(store.appearance.capitalized); Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)) }
+                            .padding(.horizontal, 12).frame(minHeight: 44).background(Color(uiColor: LibraryTheme.bg), in: RoundedRectangle(cornerRadius: LibraryTheme.radiusMd))
+                            .overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusMd).strokeBorder(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
+                    }.buttonStyle(.plain).accessibilityLabel("Theme")
+                }
+                SettingsToggle(title: "Play videos automatically", symbol: "play.circle", value: $store.autoplayVideos)
+                SettingsToggle(title: "List view", symbol: "list.bullet", value: $store.listView)
+            }
+            SettingsCard(title: "Privacy") {
+                SettingsToggle(title: "Face ID / Touch ID", symbol: "faceid", value: Binding(get: { store.biometricLogin }, set: { value in store.run { try await store.setBiometrics(value) } }))
+                SettingsNavigation(title: "Locked", symbol: "lock") { LockedView() }
+                Link(destination: URL(string: "https://imadeo.app/privacy.html")!) { SettingsLabel(title: "Privacy policy", symbol: "hand.raised") }.frame(minHeight: 44)
+            }
+            SettingsCard(title: "Servers & support") {
+                SettingsNavigation(title: "Manage servers", symbol: "server.rack") { ServersView() }
+                Link(destination: URL(string: "https://imadeo.app/support.html")!) { SettingsLabel(title: "Support", symbol: "questionmark.circle") }.frame(minHeight: 44)
+            }
+            Text("Imadeo \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted)).frame(maxWidth: .infinity)
+        }.navigationTitle("Settings").task { statistics = (try? await store.api.json("/users/me/statistics")) ?? .null; store.refreshAccount() }
+    }
+    private func statistic(_ title: String, value: String, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) { SettingsLabel(title: title, symbol: symbol).font(.caption); Text(value).font(.title2.weight(.semibold)) }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 struct NativeBackupSummary: View {
@@ -214,11 +231,24 @@ struct AccountView: View {
     @EnvironmentObject var store: AppState
     @State private var deleting = false
     @State private var changing = false
-    var body: some View { Form {
-        Section { LabeledContent("Name", value: store.me?.title ?? ""); LabeledContent("Email", value: store.me?["email"].text ?? "") }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-        Section { Button("Change password") { changing = true }; Button("Sign out") { store.run { try await store.signOut() } } }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-        Section { Button("Delete account", role: .destructive) { deleting = true } }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-    }.imadeoPage().navigationTitle("Account").sheet(isPresented: $deleting) { NavigationStack { AccountDeletionView() } }
+    var body: some View { SettingsPage {
+        SettingsCard(title: "Profile") {
+            HStack(spacing: 12) {
+                Image(systemName: "person.crop.circle.fill").font(.system(size: 48)).foregroundStyle(Color(uiColor: LibraryTheme.primary)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(store.me?.title ?? "").font(.title3.weight(.semibold))
+                    Text(store.me?["email"].text ?? "").font(.subheadline).foregroundStyle(Color(uiColor: LibraryTheme.muted)).textSelection(.enabled)
+                }
+            }
+        }
+        SettingsCard(title: "Security") {
+            Button { changing = true } label: { Label("Change password", systemImage: "key") }.buttonStyle(SettingsActionStyle())
+        }
+        HStack(spacing: 12) {
+            Button { store.run { try await store.signOut() } } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
+            Button("Delete account", role: .destructive) { deleting = true }
+        }.buttonStyle(SettingsActionStyle())
+    }.navigationTitle("Account").sheet(isPresented: $deleting) { NavigationStack { AccountDeletionView() } }
         .sheet(isPresented: $changing) { NativeEditForm(title: "Change password", fields: [.init("password", "Current password", secure: true), .init("newPassword", "New password", secure: true)]) { values in _ = try await store.api.json("/auth/change-password", method: "POST", fields: values.mapValues(JSON.string)) } }
         .task { store.refreshAccount() }
     }
