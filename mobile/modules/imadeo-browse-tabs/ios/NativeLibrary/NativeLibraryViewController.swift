@@ -20,6 +20,9 @@ import PhotosUI
     private var observed = false
     private var lastWidth: CGFloat = 0
     private let header = LibraryPageHeader()
+    private let dateBadge = UIButton(type: .system)
+    private var badgeDay: String?
+    private var daySections: [(String, [String])] = []
     private let permissionView = UIStackView()
     private let permissionLabel = UILabel()
     private let refresh = UIRefreshControl()
@@ -36,7 +39,6 @@ import PhotosUI
         collection.contentInsetAdjustmentBehavior = .never
         layout.sectionInsetReference = .fromContentInset
         collection.register(NativePhotoCell.self, forCellWithReuseIdentifier: NativePhotoCell.reuseID)
-        collection.register(NativeDayHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "day")
         collection.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(collection)
         header.accessibilityIdentifier = "library-page-header"; collection.accessibilityIdentifier = "device-library-grid"
         header.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(header)
@@ -45,22 +47,22 @@ import PhotosUI
         data = UICollectionViewDiffableDataSource<String, String>(collectionView: collection) { [weak self] collection, indexPath, id in
             guard let self, let asset = self.byID[id], let cell = collection.dequeueReusableCell(withReuseIdentifier: NativePhotoCell.reuseID, for: indexPath) as? NativePhotoCell else { return nil }
             let size = self.cellSize(); let scale = collection.traitCollection.displayScale
-            cell.configure(asset, manager: self.images, list: self.list, selected: self.selected.contains(id), backedUp: self.host.uploadedIDs.contains(id), pixelSize: CGSize(width: size.width * scale, height: size.height * scale))
+            cell.configure(asset, manager: self.images, list: self.list, selected: self.selected.contains(id), backedUp: self.host.uploadedIDs.contains(id), pixelSize: CGSize(width: size.width * scale, height: size.height * scale), selecting: self.selecting)
             return cell
         }
-        data.supplementaryViewProvider = { [weak self] collection, kind, path in
-            guard let self, kind == UICollectionView.elementKindSectionHeader,
-                  let header = collection.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "day", for: path) as? NativeDayHeader else { return nil }
-            let section = self.data.snapshot().sectionIdentifiers[path.section]
-            let ids = self.data.snapshot().itemIdentifiers(inSection: section)
-            header.configure(section, selecting: self.selecting, selected: ids.allSatisfy { self.selected.contains($0) }) { [weak self] in
-                guard let self else { return }
-                self.selecting = true
-                if ids.allSatisfy({ self.selected.contains($0) }) { self.selected.subtract(ids) } else { self.selected.formUnion(ids) }
-                self.updateActions(); self.refreshCells()
-            }
-            return header
-        }
+        if #available(iOS 26, *) { dateBadge.configuration = .glass() } else { dateBadge.configuration = .tinted() }
+        dateBadge.configuration?.cornerStyle = .capsule
+        dateBadge.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 13, bottom: 6, trailing: 13)
+        dateBadge.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in var result = attributes; result.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 13, weight: .bold)); return result }
+        dateBadge.tintColor = LibraryTheme.text; dateBadge.isHidden = true; dateBadge.accessibilityIdentifier = "timeline-date-badge"
+        view.addSubview(dateBadge); dateBadge.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([dateBadge.leadingAnchor.constraint(equalTo: collection.leadingAnchor, constant: 16), dateBadge.topAnchor.constraint(equalTo: collection.topAnchor, constant: 6), dateBadge.trailingAnchor.constraint(lessThanOrEqualTo: collection.trailingAnchor, constant: -16)])
+        dateBadge.addAction(UIAction { [weak self] _ in
+            guard let self, self.selecting, let day = self.badgeDay else { return }
+            let ids = self.daySections.first { $0.0 == day }?.1 ?? []
+            if ids.allSatisfy({ self.selected.contains($0) }) { self.selected.subtract(ids) } else { self.selected.formUnion(ids) }
+            self.updateActions(); self.refreshCells()
+        }, for: .touchUpInside)
         refresh.addTarget(self, action: #selector(reload), for: .valueChanged); collection.refreshControl = refresh
         permissionLabel.numberOfLines = 0; permissionLabel.textAlignment = .center; permissionLabel.font = .preferredFont(forTextStyle: .body)
         permissionLabel.adjustsFontForContentSizeCategory = true; permissionLabel.textColor = LibraryTheme.text
@@ -101,11 +103,12 @@ import PhotosUI
             let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
             guard status == .authorized || status == .limited else { self.reload(); return }
             self.assets = index.assets
+            self.daySections = index.sections
             self.byID = Dictionary(uniqueKeysWithValues: index.assets.map { ($0.localIdentifier, $0) })
             self.selected = LibrarySelection.surviving(self.selected, available: Set(self.byID.keys))
             var snapshot = NSDiffableDataSourceSnapshot<String, String>()
             for (section, ids) in index.sections { snapshot.appendSections([section]); snapshot.appendItems(ids, toSection: section) }
-            self.data.apply(snapshot, animatingDifferences: false, completion: nil); self.refresh.endRefreshing(); self.updateActions()
+            self.data.apply(snapshot, animatingDifferences: false) { [weak self] in self?.updateDateBadge() }; self.refresh.endRefreshing(); self.updateActions()
             let empty = UILabel(); empty.text = "No photos to show"; empty.textColor = LibraryTheme.muted; empty.textAlignment = .center
             self.collection.backgroundView = self.assets.isEmpty ? empty : nil
         }
@@ -134,13 +137,35 @@ import PhotosUI
         let send = LibraryPageHeader.button("icloud.and.arrow.up", label: "Back up", action: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
         send.isEnabled = !selecting || !selected.isEmpty
         let options = LibraryPageHeader.button("ellipsis", label: "Library options", menu: UIMenu(children: menu))
-        var buttons = [send, options]
+        let selection = LibraryPageHeader.textButton(selecting ? "Done" : "Select", label: selecting ? "Done selecting" : "Select photos", action: select)
+        var buttons = [selection, send, options]
         if host.canDismiss { buttons.insert(LibraryPageHeader.button("xmark", label: "Close", action: UIAction { [weak self] _ in self?.host.dismissLibrary() }), at: 0) }
         header.setActions(buttons)
         if selecting && !selected.isEmpty {
             toolbarItems = [UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.shareSelected() }), .flexibleSpace(), UIBarButtonItem(systemItem: .trash, primaryAction: UIAction { [weak self] _ in self?.deleteSelected() })]
         } else { toolbarItems = nil }
         navigationController?.setToolbarHidden(toolbarItems == nil, animated: true)
+        updateDateBadge()
+    }
+    public func scrollViewDidScroll(_ scrollView: UIScrollView) { updateDateBadge() }
+    private func updateDateBadge() {
+        guard data != nil, sort == .date, !assets.isEmpty else { dateBadge.isHidden = true; return }
+        // The top row under the floating header owns the badge, including a partly visible row.
+        let top = collection.contentOffset.y
+        let visible = collection.indexPathsForVisibleItems.sorted {
+            let a = collection.layoutAttributesForItem(at: $0)?.frame.minY ?? 0
+            let b = collection.layoutAttributesForItem(at: $1)?.frame.minY ?? 0
+            return a == b ? $0.item < $1.item : a < b
+        }
+        let path = visible.first(where: { (collection.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > top })
+        guard let path, daySections.indices.contains(path.section) else { dateBadge.isHidden = true; return }
+        let (day, ids) = daySections[path.section]; badgeDay = day
+        if dateBadge.configuration?.title != day { dateBadge.configuration?.title = day }
+        dateBadge.configuration?.image = selecting ? UIImage(systemName: ids.allSatisfy { selected.contains($0) } ? "checkmark.circle.fill" : "circle") : nil
+        dateBadge.configuration?.imagePadding = 6
+        dateBadge.accessibilityLabel = selecting ? "Select all photos from \(day)" : day
+        dateBadge.isUserInteractionEnabled = selecting
+        dateBadge.isHidden = !selecting && collection.contentOffset.y <= 12
     }
     private func cellSize() -> CGSize {
         let width = max(1, collection.bounds.width - collection.adjustedContentInset.left - collection.adjustedContentInset.right)
@@ -150,7 +175,7 @@ import PhotosUI
         return CGSize(width: side, height: side)
     }
     public func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt path: IndexPath) -> CGSize { cellSize() }
-    public func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, referenceSizeForHeaderInSection section: Int) -> CGSize { CGSize(width: collectionView.bounds.width, height: max(44, UIFont.preferredFont(forTextStyle: .headline).lineHeight + 20)) }
+    public func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, referenceSizeForHeaderInSection section: Int) -> CGSize {  .zero }
     public func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
         guard let id = data.itemIdentifier(for: path) else { return }
         if selecting { selected = LibrarySelection.toggling(id, in: selected); updateActions(); refreshCells(); return }
@@ -195,21 +220,4 @@ private struct NativeLibraryIndex {
     }
 }
 
-@MainActor private final class NativeDayHeader: UICollectionReusableView {
-    let button = UIButton(type: .system)
-    override init(frame: CGRect) {
-        super.init(frame: frame); backgroundColor = LibraryTheme.bg
-        button.contentHorizontalAlignment = .leading; button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        button.titleLabel?.adjustsFontForContentSizeCategory = true
-        addSubview(button); button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), button.topAnchor.constraint(equalTo: topAnchor), button.bottomAnchor.constraint(equalTo: bottomAnchor)])
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func configure(_ title: String, selecting: Bool, selected: Bool, action: @escaping () -> Void) {
-        button.removeAction(identifiedBy: UIAction.Identifier("selectDay"), for: .touchUpInside)
-        button.setTitleColor(LibraryTheme.text, for: .normal); button.setTitle(title, for: .normal); button.setImage(selecting ? UIImage(systemName: selected ? "checkmark.circle.fill" : "circle") : nil, for: .normal)
-        button.addAction(UIAction(identifier: UIAction.Identifier("selectDay")) { _ in action() }, for: .touchUpInside)
-        button.accessibilityLabel = "Select all photos from \(title)"
-    }
-}
 #endif

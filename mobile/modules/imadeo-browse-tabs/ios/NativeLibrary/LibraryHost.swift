@@ -48,7 +48,7 @@ public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferre
         if request != PHInvalidImageRequestID { manager?.cancelImageRequest(request) }
         request = PHInvalidImageRequestID; image.image = nil; representedID = nil
     }
-    func configure(_ asset: PHAsset, manager: PHImageManager, list: Bool, selected: Bool, backedUp: Bool, pixelSize: CGSize) {
+    func configure(_ asset: PHAsset, manager: PHImageManager, list: Bool, selected: Bool, backedUp: Bool, pixelSize: CGSize, selecting: Bool = false) {
         prepareForReuse(); self.manager = manager; representedID = asset.localIdentifier
         NSLayoutConstraint.deactivate(layout)
         if list {
@@ -70,7 +70,7 @@ public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferre
         caption.isHidden = !list
         let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "Photo"
         caption.text = name
-        indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? "play.circle.fill" : "")
+        indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? "play.circle.fill" : "")
         accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"
         let options = PHImageRequestOptions(); options.deliveryMode = .opportunistic; options.resizeMode = .fast; options.isNetworkAccessAllowed = true
         request = manager.requestImage(for: asset, targetSize: pixelSize, contentMode: .aspectFill, options: options) { [weak self] image, _ in

@@ -146,3 +146,10 @@ Single tap fades the chrome away; double tap zooms.
 `PhotoZoomScrollView` sizes the image on layout, including pager transitions,
 rotation and the expanded canvas. The viewer UI test checks local/server action
 placement, rendered image bounds, menu access and hiding/restoring chrome.
+
+The Library and server timelines expose Select/Done directly in their headers.
+Selection mode shows an empty or checked circle on every photo and keeps bulk
+backup, sharing and deletion available. Full-width date headings are replaced by
+a floating glass date badge: hidden at the initial scroll position, persistent
+when scrolled away, and updated from the row at the top. In selection mode the
+badge selects/deselects that day's photos without opening the viewer.

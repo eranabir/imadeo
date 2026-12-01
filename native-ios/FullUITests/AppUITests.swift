@@ -84,6 +84,52 @@ final class AppUITests: XCTestCase {
             let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = title + " light"; attachment.lifetime = .keepAlways; add(attachment)
         }
     }
+    func testTimelineUsesFloatingDateBadge() {
+        let app = login()
+        let grid = app.collectionViews["device-library-grid"]
+        XCTAssertTrue(grid.cells.firstMatch.waitForExistence(timeout: 10))
+        let badge = app.buttons["timeline-date-badge"].firstMatch
+        XCTAssertFalse(badge.exists, "The initial grid must not have date headings or an overlaid badge")
+        grid.swipeUp()
+        XCTAssertTrue(badge.waitForExistence(timeout: 5))
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Floating Library date badge"; proof.lifetime = .keepAlways; add(proof)
+        app.buttons["Select photos"].firstMatch.press()
+        badge.press()
+        XCTAssertTrue(app.buttons["Back up"].firstMatch.isEnabled)
+        app.buttons["Done selecting"].firstMatch.press()
+        app.buttons["Browse"].firstMatch.press()
+        let serverGrid = app.scrollViews["server-photo-grid"]
+        XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(badge.exists)
+        serverGrid.swipeUp()
+        XCTAssertTrue(badge.waitForExistence(timeout: 5))
+        app.buttons["Select photos"].firstMatch.press()
+        XCTAssertTrue(badge.exists)
+        let serverProof = XCTAttachment(screenshot: app.screenshot()); serverProof.name = "Floating server date badge with selection"; serverProof.lifetime = .keepAlways; add(serverProof)
+    }
+    func testLibraryHasVisiblePhotoSelection() {
+        let app = login()
+        let grid = app.collectionViews["device-library-grid"]
+        XCTAssertTrue(grid.cells.firstMatch.waitForExistence(timeout: 10))
+        let select = app.buttons["Select photos"].firstMatch
+        XCTAssertTrue(select.isHittable, "Selection must be visible without opening the options menu")
+        select.press()
+        let done = app.buttons["Done selecting"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Back up"].firstMatch.isEnabled)
+        grid.cells.element(boundBy: 0).press()
+        XCTAssertEqual(grid.cells.element(boundBy: 0).value as? String, "Selected")
+        XCTAssertTrue(app.buttons["Back up"].firstMatch.isEnabled)
+        grid.cells.element(boundBy: 1).press()
+        XCTAssertTrue(app.staticTexts["2 selected"].exists)
+        XCTAssertFalse(app.buttons["Photo actions"].exists, "Selecting must not open the viewer")
+        grid.cells.element(boundBy: 0).press()
+        XCTAssertNotEqual(grid.cells.element(boundBy: 0).value as? String, "Selected")
+        done.press()
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["1 selected"].exists)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Visible Library Select control"; proof.lifetime = .keepAlways; add(proof)
+    }
     func testPhotosStyleLocalAndServerViewer() {
         XCUIDevice.shared.orientation = .portrait
         let app = login()

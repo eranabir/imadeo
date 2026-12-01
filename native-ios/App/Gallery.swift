@@ -20,6 +20,7 @@ struct GalleryView: View {
     @State private var error: String?
     @State private var viewer: GalleryRoute?
     @State private var loadEpoch = 0
+    @State private var dayPositions: [String: CGFloat] = [:]
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: 120), spacing: 2)] }
     private var identity: String { "\(path)-\(sort)-\(order)-\(store.revision)" }
     private var sections: [MediaDay] {
@@ -32,31 +33,44 @@ struct GalleryView: View {
         }
         return result
     }
+    private var badgeDay: MediaDay? {
+        let top = dayPositions.filter { $0.value <= 6 }.max { $0.value < $1.value }?.key
+            ?? dayPositions.min { $0.value < $1.value }?.key
+        return sections.first { $0.day == top } ?? sections.first
+    }
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading) {
+            LazyVStack(alignment: .leading, spacing: 2) {
                 if let error { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.danger)); Button("Retry") { Task { await load(reset: true) } } }
                 ForEach(sections, id: \.day) { section in
-                    if sort == "date" {
-                        Button {
-                            selecting = true; let ids = Set(section.items.map(\.id))
-                            if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
-                        } label: { HStack {
-                            Text(displayDay(section.day)).font(.subheadline.weight(.semibold)); Spacer()
-                            if selecting { Image(systemName: section.items.allSatisfy { selected.contains($0.id) } ? "checkmark.circle.fill" : "circle") }
-                        }.foregroundStyle(Color(uiColor: LibraryTheme.text)).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8) }.buttonStyle(.plain).accessibilityLabel("Select all photos from " + displayDay(section.day))
-                    }
+                    VStack(spacing: 2) {
                     if store.listView {
                         ForEach(section.items) { item in tile(item).frame(height: 80).task { if item.id == items.last?.id { await load() } } }
                     } else {
                         LazyVGrid(columns: columns, spacing: 2) { ForEach(section.items) { item in tile(item).aspectRatio(1, contentMode: .fit).task { if item.id == items.last?.id { await load() } } } }
                     }
+                    }.background { GeometryReader { geometry in Color.clear.preference(key: GalleryDayPositions.self, value: [section.day: geometry.frame(in: .named("photo-timeline")).minY]) } }
                 }
                 if loading { ProgressView().frame(maxWidth: .infinity) }
                 if items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
             }
-        }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
+        }.accessibilityIdentifier("server-photo-grid").coordinateSpace(name: "photo-timeline")
+            .onPreferenceChange(GalleryDayPositions.self) { dayPositions = $0 }
+            .overlay(alignment: .topLeading) {
+                if sort == "date", let day = badgeDay, selecting || (dayPositions[sections.first?.day ?? ""] ?? -.infinity) < -12 {
+                    Button {
+                        let ids = Set(day.items.map(\.id))
+                        if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if selecting { Image(systemName: day.items.allSatisfy { selected.contains($0.id) } ? "checkmark.circle.fill" : "circle") }
+                            Text(displayDay(day.day))
+                        }.font(.system(size: 13, weight: .bold)).padding(.horizontal, 13).padding(.vertical, 6).foregroundStyle(Color(uiColor: LibraryTheme.text)).viewerGlass(corner: LibraryTheme.radiusPill)
+                    }.buttonStyle(.plain).allowsHitTesting(selecting).accessibilityLabel(selecting ? "Select all photos from " + displayDay(day.day) : displayDay(day.day)).accessibilityIdentifier("timeline-date-badge").padding(.leading, 16).padding(.top, 6)
+                }
+            }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .primaryAction) { Button(selecting ? "Done" : "Select") { selecting.toggle(); selected.removeAll() }.accessibilityLabel(selecting ? "Done selecting" : "Select photos") }
                 ToolbarItem(placement: .primaryAction) { Menu {
                     Picker("Sort", selection: $sort) { Text("Date").tag("date"); Text("Name").tag("name"); Text("Type").tag("type") }
                     Button(order == "desc" ? "Ascending" : "Descending") { order = order == "desc" ? "asc" : "desc" }
@@ -76,7 +90,7 @@ struct GalleryView: View {
         } label: {
             HStack {
                 ServerThumbnail(path: "/assets/\(item.id)/thumbnail").overlay(alignment: .bottomTrailing) {
-                    if selected.contains(item.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(8) }
+                    if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(8) }
                     else if item["type"].text == "VIDEO" { Image(systemName: "play.fill").padding(8) }
                 }.frame(width: store.listView ? 80 : nil)
                 if store.listView { Text(item.title).foregroundStyle(Color(uiColor: LibraryTheme.text)); Spacer() }
@@ -211,4 +225,9 @@ func flattenFolders(_ values: [JSON], prefix: String = "") -> [Item] {
 private func displayDay(_ day: String) -> String {
     let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
     guard let value = formatter.date(from: day) else { return day }; return value.formatted(date: .long, time: .omitted)
+}
+
+private struct GalleryDayPositions: PreferenceKey {
+    static var defaultValue: [String: CGFloat] { [:] }
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) { value.merge(nextValue(), uniquingKeysWith: { _, next in next }) }
 }
