@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ listeners: new Map<string, (event: any) => void>(), generation: 1,
-  open: vi.fn(), complete: vi.fn(), progress: vi.fn(), dismiss: vi.fn(), find: vi.fn(), run: vi.fn(), cancel: vi.fn(),
+  appState: null as null | ((state: string) => void), open: vi.fn(), complete: vi.fn(), progress: vi.fn(), dismiss: vi.fn(), find: vi.fn(), run: vi.fn(), cancel: vi.fn(),
   uploaded: vi.fn(), excluded: vi.fn(), inFlight: false, expired: null as null | (() => void), available: true }));
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { addEventListener: (_: string, callback: (state: string) => void) => { state.appState = callback; return { remove: () => { state.appState = null; } }; } } }));
 vi.mock('expo-modules-core', () => ({ requireOptionalNativeModule: () => state.available ? {
   open: state.open, complete: state.complete, progress: state.progress, dismiss: state.dismiss,
   addListener: (name: string, handler: (event: any) => void) => { state.listeners.set(name, handler); return { remove: () => state.listeners.delete(name) }; },
@@ -59,6 +59,13 @@ describe('native Library backup adapter', () => {
     await vi.waitFor(() => expect(state.complete).toHaveBeenCalledWith('busy', [], 0, 0, [], 'A backup is already running.'));
     state.listeners.get('onLibraryClosed')!({});
     expect(state.run).not.toHaveBeenCalled(); expect(state.cancel).not.toHaveBeenCalled();
+  });
+  it('dismisses on background so the native modal cannot cover the biometric lock', async () => {
+    await open();
+    state.appState!('inactive'); expect(state.dismiss).not.toHaveBeenCalled();
+    state.appState!('background');
+    expect(state.dismiss).toHaveBeenCalledOnce(); expect(state.listeners.size).toBe(0);
+    expect(state.appState).toBeNull();
   });
   it('rejects a different account selected while local caches are loading', async () => {
     state.uploaded.mockImplementation(async () => { state.generation++; return new Set(); });

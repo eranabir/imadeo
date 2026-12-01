@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { cachedExcludedBackupIds, uploadedIds, runBackup, cancelBackup, backupInFlight } from './backup';
 import { onSessionExpired, sessionGeneration } from './auth';
@@ -30,6 +30,7 @@ export async function openNativeLibrary(server: ServerInfo): Promise<void> {
   let closed = false;
   let operation: { requestID: string; stopped: boolean; ownsRun: boolean } | null = null;
   const cleanup = () => {
+    if (closed) return;
     closed = true; opening = false;
     if (operation) {
       operation.stopped = true;
@@ -74,6 +75,10 @@ export async function openNativeLibrary(server: ServerInfo): Promise<void> {
       if (operation.ownsRun) void cancelBackup();
     }));
     subscriptions.push(module.addListener('onLibraryClosed', cleanup));
+    subscriptions.push(AppState.addEventListener('change', state => {
+      // A UIKit modal must never survive above the restored biometric gate.
+      if (state === 'background') { void module.dismiss().catch(() => undefined); cleanup(); }
+    }));
     expired = onSessionExpired(() => { void module.dismiss().catch(() => undefined); cleanup(); });
     await module.open({ uploadedIDs: [...uploaded], excludedIDs: [...excluded], autoplayVideos: autoplayVideos(),
       serverName: server.name, appearance: currentAppearance() });

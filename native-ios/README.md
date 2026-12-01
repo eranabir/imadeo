@@ -103,7 +103,7 @@ reported backup failure on the user's device is not yet established.
 
 ## Initial validation
 
-- 253 mobile regression/adapter tests passed; TypeScript passed.
+- 254 mobile regression/adapter tests passed; TypeScript passed.
 - Three native model tests passed.
 - Standalone UIKit app compiled without React Native/Expo dependencies.
 - Native UI tests passed on iPhone 18 Pro Max and Duo simulators: open grid,
@@ -116,3 +116,9 @@ These checks do not establish complete native feature parity, real NAS upload
 success from this new interface, a 22,680-item native-device benchmark, active
 call-overlay coverage, or physical-device animation performance. Those remain
 explicit gates before a full native replacement.
+
+The integrated preview shields its window when inactive and closes on background
+before returning to the existing biometric gate. Its adapter cancels only a
+backup it owns, removes subscriptions on closure, and cannot cancel a different
+foreground/background run that started during route discovery. The background
+dismissal is covered by an adapter regression test.

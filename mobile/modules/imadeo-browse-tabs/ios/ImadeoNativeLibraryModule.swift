@@ -47,11 +47,28 @@ public final class ImadeoNativeLibraryModule: Module {
     weak var navigation: UINavigationController?
     var send: ((String, [String: Any]) -> Void)?
     var closed: (() -> Void)?
+    private var observers: [NSObjectProtocol] = []
+    private var privacyCover: UIView?
     private var pending: (id: String, continuation: CheckedContinuation<LibraryBackupResult, Error>, progress: (Int, Int) -> Void)?
     init(options: NativeLibraryOptions) {
         uploadedIDs = Set(options.uploadedIDs); excludedIDs = Set(options.excludedIDs)
         autoplayVideos = options.autoplayVideos; serverName = options.serverName
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let navigation = self.navigation, self.privacyCover == nil else { return }
+                let container: UIView = navigation.view.window ?? navigation.view
+                let cover = UIView(frame: container.bounds); cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                cover.backgroundColor = LibraryTheme.bg; container.addSubview(cover); self.privacyCover = cover
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.privacyCover?.removeFromSuperview(); self?.privacyCover = nil }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismissLibrary() }
+        })
     }
+    deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     func backup(ids: [String]?, progress: @escaping @MainActor (Int, Int) -> Void) async throws -> LibraryBackupResult {
         guard pending == nil else { throw NSError(domain: "Imadeo", code: 1, userInfo: [NSLocalizedDescriptionKey: "A backup is already running."]) }
         return try await withCheckedThrowingContinuation { continuation in
@@ -72,9 +89,10 @@ public final class ImadeoNativeLibraryModule: Module {
     }
     func cancelBackup() async { if let pending { send?("onBackupCancelled", ["requestID": pending.id]) } }
     func dismissLibrary() {
+        privacyCover?.removeFromSuperview(); privacyCover = nil
         if let operation = pending {
             pending = nil; send?("onBackupCancelled", ["requestID": operation.id]); operation.continuation.resume(throwing: CancellationError())
         }
-        navigation?.dismiss(animated: true) { [weak self] in self?.closed?() }
+        navigation?.dismiss(animated: UIApplication.shared.applicationState == .active) { [weak self] in self?.closed?() }
     }
 }
