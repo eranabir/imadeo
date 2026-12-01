@@ -46,12 +46,12 @@ struct ServerThumbnail: View {
     let path: String
     @State private var image: UIImage?
     @State private var failed = false
-    var body: some View { ZStack {
+    var body: some View { GeometryReader { bounds in ZStack {
         Color(uiColor: LibraryTheme.surface)
         if let image { Image(uiImage: image).resizable().scaledToFill() }
         else if failed { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         else { ProgressView() }
-    }.clipped().task(id: path) { image = nil; failed = false; do { image = try await NativeImages.shared.image(path) } catch { if !Task.isCancelled { failed = true } } } }
+    }.frame(width: bounds.size.width, height: bounds.size.height).clipped() }.contentShape(Rectangle()).task(id: path) { image = nil; failed = false; do { image = try await NativeImages.shared.image(path) } catch { if !Task.isCancelled { failed = true } } } }
 }
 struct ActivityFiles: Identifiable { let id = UUID(); let files: [URL] }
 struct ShareActivity: UIViewControllerRepresentable {

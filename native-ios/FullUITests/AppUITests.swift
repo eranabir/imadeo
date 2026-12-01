@@ -137,6 +137,32 @@ final class AppUITests: XCTestCase {
         close.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
     }
+    func testMixedAspectPhotosRemainSelectableAcrossTheirTiles() {
+        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let wide = app.buttons["media-native-0"], tall = app.buttons["media-native-1"]
+        XCTAssertTrue(wide.waitForExistence(timeout: 10)); XCTAssertTrue(tall.exists)
+        let options = app.buttons["Photo options"].firstMatch
+        XCTAssertLessThanOrEqual(options.frame.maxX, app.scrollViews["server-photo-grid"].frame.maxX + 1, "Options must stay in the page header, outside the system rail")
+        XCTAssertLessThan(options.frame.maxY, wide.frame.minY)
+        let menuFrame = options.frame
+        app.buttons["Select photos"].firstMatch.press()
+        XCTAssertEqual(options.frame.maxX, menuFrame.maxX, accuracy: 1)
+        XCTAssertEqual(options.frame.minY, menuFrame.minY, accuracy: 1)
+        for photo in [wide, tall] {
+            XCTAssertEqual(photo.value as? String, "Not selected")
+            photo.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
+            XCTAssertEqual(photo.value as? String, "Selected")
+        }
+        XCTAssertFalse(app.buttons["Photo actions"].exists, "Selection actions must not add a second ellipsis in the system rail")
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Landscape and portrait tiles selected within their square bounds"; proof.lifetime = .keepAlways; add(proof)
+        wide.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertEqual(wide.value as? String, "Not selected"); XCTAssertEqual(tall.value as? String, "Selected")
+        tall.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(tall.value as? String, "Not selected")
+        XCTAssertFalse(app.buttons["Close"].exists, "Selection must not open the viewer")
+        wide.tap(); options.press()
+        XCTAssertTrue(app.buttons["Photo actions"].waitForExistence(timeout: 5))
+    }
     func testServerHasVisibleEditActionAndCanBeSaved() {
         let app = login(); app.buttons["Settings"].firstMatch.press()
         let manage = app.buttons["Manage servers"].firstMatch

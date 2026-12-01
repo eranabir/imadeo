@@ -70,21 +70,27 @@ struct GalleryView: View {
                         }.font(.system(size: 13, weight: .bold)).padding(.horizontal, 13).padding(.vertical, 6).foregroundStyle(Color(uiColor: LibraryTheme.text)).viewerGlass(corner: LibraryTheme.radiusPill)
                     }.buttonStyle(.plain).allowsHitTesting(selecting).accessibilityLabel(selecting ? "Select all photos from " + displayDay(day.day) : displayDay(day.day)).accessibilityIdentifier("timeline-date-badge").padding(.leading, 16).padding(.top, 6)
                 }
-            }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(selecting ? "\(selected.count) selected" : title).navigationBarTitleDisplayMode(.inline)
+            }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { Button(selecting ? "Done" : "Select") { selecting.toggle(); selected.removeAll() }.accessibilityLabel(selecting ? "Done selecting" : "Select photos") }
-                ToolbarItem(placement: .primaryAction) { Menu(additionalOptions == nil ? "Photo options" : "Options", systemImage: "ellipsis.circle") {
-                    Group {
-                        Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
-                        Divider()
-                        Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
-                        Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
-                        if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
-                        Button(selecting ? "Done selecting" : "Select photos", systemImage: "checkmark.circle") { selecting.toggle(); selected.removeAll() }
-                    }.labelStyle(.titleAndIcon)
-                    if let additionalOptions { Divider(); additionalOptions }
-                } }
-                if selecting && !selected.isEmpty { ToolbarItem(placement: .bottomBar) { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID) } }
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 12) {
+                        Text(selecting ? "\(selected.count) selected" : title).font(.headline).lineLimit(1).frame(width: 140, alignment: .leading)
+                        Button(selecting ? "Done" : "Select") { selecting.toggle(); selected.removeAll() }.accessibilityLabel(selecting ? "Done selecting" : "Select photos").frame(width: 88, height: 44).viewerGlass(corner: LibraryTheme.radiusPill)
+                        Menu {
+                            if selecting && !selected.isEmpty { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID); Divider() }
+                            Group {
+                                Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+                                Divider()
+                                Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
+                                Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
+                                if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
+                                Button(selecting ? "Done selecting" : "Select photos", systemImage: "checkmark.circle") { selecting.toggle(); selected.removeAll() }
+                            }.labelStyle(.titleAndIcon)
+                            if let additionalOptions { Divider(); additionalOptions }
+                        } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).viewerGlass(corner: LibraryTheme.radiusPill) }
+                        .accessibilityLabel(additionalOptions == nil ? "Photo options" : "Options")
+                    }.buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
+                }
             }
             .refreshable { await load(reset: true); await onRefresh?() }.task(id: identity) { await load(reset: true) }
             .fullScreenCover(item: $viewer) { route in ServerViewer(items: route.items, start: route.index, total: route.total, path: route.path, itemsKey: route.itemsKey) }
@@ -106,10 +112,10 @@ struct GalleryView: View {
             } else {
                 GeometryReader { proxy in thumbnail(item).frame(width: proxy.size.width, height: proxy.size.height).clipped() }.contentShape(Rectangle())
             }
-        }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("media-" + item.id).contextMenu { AssetActions(items: [item], subjectID: subjectID) }
+        }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("media-" + item.id).accessibilityValue(selecting ? (selected.contains(item.id) ? "Selected" : "Not selected") : "").contextMenu { AssetActions(items: [item], subjectID: subjectID) }
     }
     private func thumbnail(_ item: Item) -> some View {
-        ServerThumbnail(path: "/assets/\(item.id)/thumbnail").overlay(alignment: .bottomTrailing) {
+        ServerThumbnail(path: "/assets/\(item.id)/thumbnail").allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
             if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) }
             else if item["type"].text == "VIDEO" { Image(systemName: "play.fill").padding(6) }
         }
