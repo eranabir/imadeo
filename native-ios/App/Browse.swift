@@ -282,6 +282,13 @@ struct ContainerNode: Identifiable {
     let item: Item
     let kind: String
     var id: String { kind + ":" + item.id }
+    var contentsSummary: String {
+        let photos = item["assetCount"].count
+        let photoText = "\(photos.formatted()) " + (photos == 1 ? "photo" : "photos")
+        guard kind == "folder" else { return photoText }
+        let albums = max(item["albumCount"].count, item["albums"].items.count)
+        return photoText + " · \(albums.formatted()) " + (albums == 1 ? "album" : "albums")
+    }
 }
 final class ContainerControls: ObservableObject {
     @Published var selecting = false
@@ -352,7 +359,7 @@ struct ContainerCollection: View {
     private func caption(_ node: ContainerNode) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(node.item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(2).frame(height: 34, alignment: .topLeading)
-            Text("\(node.item["assetCount"].count.formatted()) photos").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
+            Text(node.contentsSummary).font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

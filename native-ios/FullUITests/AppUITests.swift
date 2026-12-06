@@ -117,6 +117,7 @@ final class AppUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(close.isHittable)
+        verifyVideoControls(app)
         let expand = app.buttons["Full-screen video"].firstMatch
         XCTAssertTrue(expand.waitForExistence(timeout: 5)); expand.press()
         let done = app.buttons["Done"].firstMatch
@@ -130,12 +131,25 @@ final class AppUITests: XCTestCase {
         app.buttons["Native video.mp4"].firstMatch.press()
         let video = app.images["inline-video-surface"].firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 10))
+        verifyVideoControls(app)
         video.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
         video.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
         close.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
+    }
+    private func verifyVideoControls(_ app: XCUIApplication) {
+        let backward = app.buttons["Skip backward 10 seconds"].firstMatch
+        let forward = app.buttons["Skip forward 10 seconds"].firstMatch
+        XCTAssertTrue(backward.waitForExistence(timeout: 5)); XCTAssertTrue(forward.isHittable)
+        let share = app.buttons["Share original"].firstMatch
+        XCTAssertTrue(share.exists)
+        XCTAssertLessThan(backward.frame.maxY, share.frame.minY)
+        XCTAssertLessThan(forward.frame.maxY, share.frame.minY)
+        forward.press(); backward.press()
+        let route = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "AirPlay video")).firstMatch
+        XCTAssertTrue(route.exists)
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch
