@@ -35,6 +35,7 @@ import Photos
     private var lastAutoRun = Date.distantPast
     var active: ServerProfile? { servers.first { $0.id == activeID } }
     var serverName: String { active?.name ?? "your server" }
+    var backupStates: [String: String] { Dictionary(uniqueKeysWithValues: engine.entries.map { ($0.id, $0.state) }) }
     var uploadedIDs: Set<String> { engine.done }
     var excludedIDs: Set<String> { engine.excluded }
     var canDismiss: Bool { false }

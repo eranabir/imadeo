@@ -209,7 +209,7 @@ struct SubjectsView: View {
                 }
             }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
             if status["processing"].flag { Label("Recognition is processing", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary) }
-        }
+        }.scrollDismissesKeyboard(.interactively)
     }.imadeoPage().navigationTitle("")
         .task(id: store.revision) { do { items = try await store.api.json("/people-and-pets?minFaces=1&size=500").items.map(Item.init); status = try await store.api.json("/people-and-pets/status") } catch { store.show(error) } }
 

@@ -127,14 +127,17 @@ struct NativePageStyle: ViewModifier {
 extension View { func imadeoPage() -> some View { modifier(NativePageStyle()) } }
 struct PageSearchField: View {
     @Binding var text: String
+    @FocusState private var focused: Bool
     var prompt = "Search"
     var verticalPadding: CGFloat = 8
     var body: some View { HStack(spacing: 10) {
         Image(systemName: "magnifyingglass").foregroundStyle(Color(uiColor: LibraryTheme.muted))
         TextField(prompt, text: $text, prompt: Text(prompt).foregroundColor(Color(uiColor: LibraryTheme.muted)))
             .foregroundStyle(Color(uiColor: LibraryTheme.text)).autocorrectionDisabled().textInputAutocapitalization(.never)
+            .focused($focused).submitLabel(.done).onSubmit { focused = false }
         if !text.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly) }
     }.padding(12).background(Color(uiColor: LibraryTheme.pressed)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("page-search-field")
         .padding(.horizontal, 16).padding(.vertical, verticalPadding) }
 }

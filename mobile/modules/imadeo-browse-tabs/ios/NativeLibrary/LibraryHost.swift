@@ -3,6 +3,7 @@ import UIKit
 import Photos
 
 @MainActor public protocol NativeLibraryHost: AnyObject {
+    var backupStates: [String: String] { get }
     var uploadedIDs: Set<String> { get }
     var excludedIDs: Set<String> { get }
     var autoplayVideos: Bool { get }
@@ -16,7 +17,7 @@ import Photos
     func dismissLibrary()
 }
 
-public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferredListView: Bool? { nil }; func setListView(_ value: Bool) {}; func photoAccessChanged() {} }
+public extension NativeLibraryHost { var backupStates: [String: String] { [:] }; var canDismiss: Bool { true }; var preferredListView: Bool? { nil }; func setListView(_ value: Bool) {}; func photoAccessChanged() {} }
 
 @MainActor func showLibraryMessage(_ message: String, title: String = "Imadeo", on controller: UIViewController) {
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
@@ -29,6 +30,7 @@ public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferre
     let image = UIImageView()
     private let caption = UILabel()
     private let indicator = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
     private var request: PHImageRequestID = PHInvalidImageRequestID
     private weak var manager: PHImageManager?
     private var representedID: String?
@@ -40,7 +42,8 @@ public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferre
         caption.font = .preferredFont(forTextStyle: .body); caption.adjustsFontForContentSizeCategory = true
         caption.textColor = LibraryTheme.text; caption.numberOfLines = 2
         indicator.tintColor = LibraryTheme.primary
-        [image, caption, indicator].forEach { contentView.addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
+        spinner.color = LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        [image, caption, indicator, spinner].forEach { contentView.addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func prepareForReuse() {
@@ -66,16 +69,32 @@ public extension NativeLibraryHost { var canDismiss: Bool { true }; var preferre
                 indicator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8), indicator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
             ]
         }
+        layout += [spinner.centerXAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18), spinner.centerYAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -18)]
         NSLayoutConstraint.activate(layout)
         caption.isHidden = !list
         let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "Photo"
         caption.text = name
         indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? "play.circle.fill" : "")
+        indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp && !selecting ? 14 : 18)
+        indicator.tintColor = backedUp && !selecting ? LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) : LibraryTheme.primary
+        spinner.stopAnimating()
+        indicator.isHidden = false
         accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"
         let options = PHImageRequestOptions(); options.deliveryMode = .opportunistic; options.resizeMode = .fast; options.isNetworkAccessAllowed = true
         request = manager.requestImage(for: asset, targetSize: pixelSize, contentMode: .aspectFill, options: options) { [weak self] image, _ in
             guard self?.representedID == asset.localIdentifier else { return }
             self?.image.image = image
+        }
+    }
+    func showBackupState(_ state: String?) {
+        guard let state else { spinner.stopAnimating(); indicator.isHidden = false; return }
+        accessibilityValue = state
+        if state == "Reading original" || state == "Sending" { indicator.isHidden = true; spinner.startAnimating() }
+        else {
+            spinner.stopAnimating(); indicator.isHidden = false
+            indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 14)
+            indicator.tintColor = LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+            indicator.image = UIImage(systemName: state == "Backed up" ? "checkmark.icloud.fill" : state.hasPrefix("Waiting") ? "clock" : "exclamationmark.icloud")
         }
     }
 }

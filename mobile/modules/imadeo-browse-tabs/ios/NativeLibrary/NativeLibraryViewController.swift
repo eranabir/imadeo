@@ -12,6 +12,8 @@ import PhotosUI
     private var byID: [String: PHAsset] = [:]
     private var selected: Set<String> = []
     private var selecting = false
+    private var backingUp = false
+    private var backupMonitor: Task<Void, Never>?
     private var sort: LibrarySort = .date
     private var ascending = false
     private var list = false
@@ -50,6 +52,7 @@ import PhotosUI
             guard let self, let asset = self.byID[id], let cell = collection.dequeueReusableCell(withReuseIdentifier: NativePhotoCell.reuseID, for: indexPath) as? NativePhotoCell else { return nil }
             let size = self.cellSize(); let scale = collection.traitCollection.displayScale
             cell.configure(asset, manager: self.images, list: self.list, selected: self.selected.contains(id), backedUp: self.host.uploadedIDs.contains(id), pixelSize: CGSize(width: size.width * scale, height: size.height * scale), selecting: self.selecting)
+            if !self.selecting { cell.showBackupState(self.host.backupStates[id]) }
             return cell
         }
         if #available(iOS 26, *) { dateBadge.configuration = .glass() } else { dateBadge.configuration = .tinted() }
@@ -141,10 +144,13 @@ import PhotosUI
             menu.append(UIAction(title: "Choose accessible photos") { [weak self] _ in if let self { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: self) } })
         }
         let backup = UIBarButtonItem(image: UIImage(systemName: "icloud.and.arrow.up"), primaryAction: UIAction { [weak self] _ in guard let self else { return }; self.startBackup(ids: self.selecting ? Array(self.selected) : nil) })
-        backup.accessibilityLabel = "Back up"; backup.isEnabled = !selecting || !selected.isEmpty
+        backup.accessibilityLabel = "Back up"; backup.isEnabled = !backingUp && (!selecting || !selected.isEmpty)
         let options = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: menu))
         options.accessibilityLabel = "Library options"
-        var actions = [options, backup]
+        let stop = UIBarButtonItem(title: "Stop backup", primaryAction: UIAction { [weak self] _ in
+            Task { await self?.host.cancelBackup() }
+        })
+        var actions = [options, backingUp ? stop : backup]
         if selecting { actions.append(UIBarButtonItem(title: "Done", primaryAction: select)); actions.last?.accessibilityLabel = "Done selecting" }
         navigationItem.rightBarButtonItems = actions
         header.setActions([])
@@ -199,7 +205,30 @@ import PhotosUI
         UISelectionFeedbackGenerator().selectionChanged()
         updateActions(); refreshCells()
     }
-    private func startBackup(ids: [String]?) { navigationController?.pushViewController(NativeBackupViewController(host: host, ids: ids), animated: true) }
+    private func updateBackupCells() {
+        let states = host.backupStates
+        for path in collection.indexPathsForVisibleItems {
+            guard let id = data.itemIdentifier(for: path), let cell = collection.cellForItem(at: path) as? NativePhotoCell else { continue }
+            cell.showBackupState(states[id])
+        }
+    }
+    private func startBackup(ids: [String]?) {
+        guard !backingUp else { return }
+        backingUp = true; selecting = false; selected.removeAll(); updateActions(); refreshCells()
+        backupMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.updateBackupCells()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        Task { [self] in
+            defer { backingUp = false; backupMonitor?.cancel(); backupMonitor = nil; refreshCells(); updateActions() }
+            do {
+                let result = try await host.backup(ids: ids) { [weak self] _, _ in self?.updateBackupCells() }
+                if result.failed > 0 || result.held > 0 { showLibraryMessage(result.summary, on: self) }
+            } catch { showLibraryMessage(error.localizedDescription, on: self) }
+        }
+    }
     private func shareSelected() { NativePhotoSharing.share(assets.filter { selected.contains($0.localIdentifier) }, from: self, source: navigationController?.toolbar) }
     private func deleteSelected() { NativePhotoSharing.delete(assets.filter { selected.contains($0.localIdentifier) }, host: host, from: self) }
 }

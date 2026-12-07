@@ -129,7 +129,11 @@ final class AppUITests: XCTestCase {
         grid.cells.element(boundBy: 1).press()
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
         app.buttons["Back up"].firstMatch.press()
-        XCTAssertTrue(app.staticTexts["2 items backed up."].waitForExistence(timeout: 30))
+        XCTAssertTrue(grid.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["Backup"].exists)
+        let completed = grid.cells.matching(NSPredicate(format: "value == %@", "Backed up"))
+        let finished = expectation(for: NSPredicate(format: "count >= 2"), evaluatedWith: completed)
+        wait(for: [finished], timeout: 30)
         let uploaded = expectation(description: "Exactly the two selected assets were sent")
         URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/__uploaded")!) { data, _, _ in
             let ids = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] }
@@ -517,6 +521,10 @@ final class AppUITests: XCTestCase {
         pets.press(); XCTAssertFalse(app.staticTexts["Native person"].exists)
         people.press(); XCTAssertTrue(app.staticTexts["Native person"].firstMatch.waitForExistence(timeout: 5))
         allButton.press()
+        search.tap(); search.typeText("Native")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.press()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned People and Pets header filters and search"; proof.lifetime = .keepAlways; add(proof)
     }
     func testFoldersAndAlbumsShowMediaWithUniformCards() {
