@@ -117,15 +117,7 @@ struct DevicesView: View {
                 ForEach(devices) { item in
                     NavigationLink { DeviceView(item: item) } label: {
                         CollectionCard(title: item.title, subtitle: "\(item["assetCount"].count.formatted()) " + (item["assetCount"].count == 1 ? "item" : "items"), list: store.listView) {
-                            GeometryReader { proxy in
-                                Group {
-                                    if !item["coverAssetId"].text.isEmpty {
-                                        ServerThumbnail(path: "/assets/\(item["coverAssetId"].text)/thumbnail")
-                                    } else {
-                                        ZStack { Color(uiColor: LibraryTheme.raised); Image(systemName: "externaldrive").font(.title).foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
-                                    }
-                                }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
-                            }
+                            LibraryCollectionCover(item: item, symbol: "externaldrive")
                         }
                     }.buttonStyle(.plain).accessibilityIdentifier("device-" + item.id)
                 }
@@ -256,17 +248,69 @@ struct PlacesView: View {
     var showsTitle = true
     @EnvironmentObject var store: AppState
     @State private var places: [Item] = []
-    var body: some View { List {
-        Map {
-            ForEach(places.filter { !$0["latitude"].text.isEmpty && !$0["longitude"].text.isEmpty }, id: \.placeID) { place in
-                Annotation(place.title, coordinate: CLLocationCoordinate2D(latitude: Double(place["latitude"].text) ?? 0, longitude: Double(place["longitude"].text) ?? 0)) {
-                    NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: { Label(place["count"].text, systemImage: "photo") }.buttonStyle(.borderedProminent)
+    @State private var query = ""
+    @State private var camera: MapCameraPosition = .automatic
+    @State private var selectedPlace: String?
+    @State private var loading = true
+    @State private var error: String?
+    private var matches: [Item] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return places.filter { text.isEmpty || placeName($0).localizedCaseInsensitiveContains(text) }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PageSearchField(text: $query, prompt: "Search places", verticalPadding: 4).submitLabel(.search)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if matches.contains(where: { placeCoordinate($0) != nil }) {
+                        Map(position: $camera, selection: $selectedPlace) {
+                            ForEach(matches, id: \.placeID) { place in
+                                if let coordinate = placeCoordinate(place) {
+                                    Marker(place.title, coordinate: coordinate).tint(Color(uiColor: LibraryTheme.primary)).tag(place.placeID)
+                                }
+                            }
+                        }.frame(height: 240).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusMd)).accessibilityIdentifier("places-map")
+                    }
+                    LazyVGrid(columns: store.listView ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: store.listView ? 2 : 12) {
+                        ForEach(matches, id: \.placeID) { place in
+                            NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: {
+                                CollectionCard(title: placeName(place), subtitle: "\(place["count"].count.formatted()) " + (place["count"].count == 1 ? "photo" : "photos"), list: store.listView) {
+                                    LibraryCollectionCover(item: place, symbol: "mappin.and.ellipse")
+                                }
+                            }.buttonStyle(.plain).accessibilityIdentifier("place-" + place.placeID)
+                        }
+                    }
+                    if let error { PageError(message: error) { Task { await load() } } }
+                    if loading { ProgressView().frame(maxWidth: .infinity) }
+                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+            }.scrollDismissesKeyboard(.interactively).accessibilityIdentifier("places-collection")
+                .overlay {
+                    if matches.isEmpty && !loading && error == nil {
+                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            ContentUnavailableView("No places", systemImage: "mappin.and.ellipse", description: Text("Photos with locations will appear here."))
+                        } else { ContentUnavailableView.search(text: query) }
+                    }
                 }
+                .refreshable { await load() }
+        }.imadeoPage().imadeoTitle("Places", visible: showsTitle)
+            .toolbar { ToolbarItem(placement: .primaryAction) { Menu("Options", systemImage: "ellipsis.circle") {
+                Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
+            } } }
+            .task(id: store.revision) { await load() }
+            .onChange(of: query) { _, _ in frameMap() }
+            .navigationDestination(item: $selectedPlace) { id in
+                if let place = places.first(where: { $0.placeID == id }) { GalleryView(title: place.title, path: placePath(place)) }
             }
-        }.frame(height: 240)
-        ForEach(places, id: \.placeID) { place in NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: { HStack { Text([place["city"].text, place["country"].text].filter { !$0.isEmpty }.joined(separator: ", ")); Spacer(); Text(place["count"].text).foregroundStyle(.secondary) } } }
-    }.contentMargins(.top, 0, for: .scrollContent).contentMargins(.leading, 16, for: .scrollContent)
-        .imadeoPage().imadeoTitle("Places", visible: showsTitle).task { do { places = try await store.api.json("/assets/places").items.map(Item.init) } catch { store.show(error) } }
+    }
+    private func frameMap() {
+        let coordinates = matches.compactMap(placeCoordinate)
+        camera = coordinates.count == 1 ? .region(MKCoordinateRegion(center: coordinates[0], span: MKCoordinateSpan(latitudeDelta: 0.16, longitudeDelta: 0.16))) : .automatic
+    }
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do { places = try await store.api.json("/assets/places").items.map(Item.init); error = nil; frameMap() }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 struct LockedView: View {
@@ -335,6 +379,12 @@ struct NativeVaultPrompt: View {
 
 func subjectName(_ item: Item) -> String { item["name"].text.isEmpty ? "Unnamed" : item["name"].text }
 extension Item { var placeID: String { [self["country"].text, self["state"].text, self["city"].text].joined(separator: "|") } }
+func placeName(_ place: Item) -> String { [place["city"].text, place["state"].text, place["country"].text].filter { !$0.isEmpty }.joined(separator: ", ") }
+private func placeCoordinate(_ place: Item) -> CLLocationCoordinate2D? {
+    guard let latitude = Double(place["latitude"].text), let longitude = Double(place["longitude"].text) else { return nil }
+    let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    return CLLocationCoordinate2DIsValid(coordinate) ? coordinate : nil
+}
 func placePath(_ place: Item) -> String { "/assets?city=" + escaped(place["city"].text) + "&country=" + escaped(place["country"].text) }
 struct ContainerNode: Identifiable {
     let item: Item
@@ -462,6 +512,18 @@ struct PlacesSearchView: View {
     }.searchable(text: $text, prompt: "Folders, albums and places").task(id: text) { do { try await Task.sleep(for: .milliseconds(450)); query = text.trimmingCharacters(in: .whitespacesAndNewlines); if !query.isEmpty { result = try await store.api.json("/assets/search/places?text=" + escaped(query)) } } catch { if !Task.isCancelled { store.show(error) } } } }
 }
 
+private struct LibraryCollectionCover: View {
+    let item: Item
+    let symbol: String
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                if !item["coverAssetId"].text.isEmpty { ServerThumbnail(path: "/assets/\(item["coverAssetId"].text)/thumbnail") }
+                else { ZStack { Color(uiColor: LibraryTheme.raised); Image(systemName: symbol).font(.title).foregroundStyle(Color(uiColor: LibraryTheme.primary)) } }
+            }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
+        }
+    }
+}
 private struct ContainerCover: View {
     @EnvironmentObject var store: AppState
     let node: ContainerNode

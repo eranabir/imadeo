@@ -47,7 +47,10 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='POST'&&['/api/folders','/api/albums','/api/people-and-pets'].includes(url.pathname))return json({id:'created-item',...event.body},201);
   return json({successful:true});
  }
- if(url.pathname==='/api/assets/places')return json([{city:'Tel Aviv',country:'Israel',count:2,latitude:32.08,longitude:34.78}]);
+ if(url.pathname==='/api/assets/places')return json([
+  {city:'Tel Aviv',country:'Israel',count:2,latitude:32.08,longitude:34.78,coverAssetId:'native-0'},
+  {city:'Jerusalem',country:'Israel',count:1,latitude:31.77,longitude:35.21,coverAssetId:'native-1'},
+ ]);
  if(url.pathname.endsWith('/status'))return json({total:22680,indexed:22680,pending:0,processing:false});
  if(url.pathname==='/api/folders/tree')return json([folder]);
  if(url.pathname==='/api/folders/root'||url.pathname.endsWith('/contents')){

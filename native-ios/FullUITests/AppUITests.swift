@@ -364,9 +364,14 @@ final class AppUITests: XCTestCase {
         app.scrollViews["server-photo-grid"].swipeUp()
         XCTAssertTrue(badge.waitForExistence(timeout: 5), "The photo timeline must retain its floating date")
     }
-    func testPlacesKeepsBrowseHeaderAlignedWithoutSearch() {
+    func testPlacesUsesGalleryDesignSearchAndNativePins() {
         let app = login()
         app.buttons["Browse"].firstMatch.press()
+        let options = app.buttons["Options"].firstMatch
+        options.press()
+        if app.buttons["Show as grid"].firstMatch.exists { app.buttons["Show as grid"].firstMatch.press() }
+        else { app.buttons["Show as list"].firstMatch.press(); options.press(); app.buttons["Show as grid"].firstMatch.press() }
+        let cardHeight = app.buttons["container-folder:folder-a"].frame.height
         let header = app.otherElements["browse-page-header"]
         let folderTitle = header.staticTexts["Folders"].firstMatch.frame
         app.buttons["browse-Places"].press()
@@ -374,17 +379,33 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.frame.minX, folderTitle.minX, accuracy: 1)
         XCTAssertEqual(title.frame.minY, folderTitle.minY, accuracy: 1)
-        XCTAssertEqual(app.searchFields.count, 0)
+        let field = app.textFields["Search places"].firstMatch
+        XCTAssertTrue(field.exists)
+        let search = app.otherElements["page-search-field"].firstMatch
+        XCTAssertEqual(search.frame.minX, title.frame.minX, accuracy: 1)
         let tabs = app.otherElements["browse-section-bar"].firstMatch
         XCTAssertTrue(tabs.exists)
-        let row = app.staticTexts["Tel Aviv, Israel"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let place = app.buttons["place-Israel||Tel Aviv"].firstMatch
+        let other = app.buttons["place-Israel||Jerusalem"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 5)); XCTAssertTrue(other.exists)
+        XCTAssertEqual(place.frame.height, cardHeight, accuracy: 1)
+        XCTAssertFalse(app.tables.firstMatch.exists)
         let map = app.maps.firstMatch
         XCTAssertTrue(map.exists)
-        XCTAssertGreaterThanOrEqual(map.frame.minY, tabs.frame.maxY)
-        XCTAssertLessThanOrEqual(map.frame.minY - tabs.frame.maxY, 32)
-        XCTAssertLessThan(map.frame.maxX, app.buttons["Browse"].firstMatch.frame.minX)
-        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned Places title and map without search"; proof.lifetime = .keepAlways; add(proof)
+        XCTAssertGreaterThanOrEqual(search.frame.minY, tabs.frame.maxY)
+        XCTAssertGreaterThanOrEqual(map.frame.minY, search.frame.maxY)
+        XCTAssertLessThanOrEqual(map.frame.minY - search.frame.maxY, 12)
+        XCTAssertEqual(map.frame.minX, title.frame.minX, accuracy: 1)
+        options.press(); app.buttons["Show as list"].firstMatch.press()
+        XCTAssertEqual(place.frame.height, 58, accuracy: 1)
+        options.press(); app.buttons["Show as grid"].firstMatch.press()
+        field.tap(); field.typeText("Tel Aviv")
+        if app.keyboards.buttons["Search"].exists { app.keyboards.buttons["Search"].press() }
+        XCTAssertTrue(place.exists); XCTAssertFalse(other.exists)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Places native pins, themed search and gallery cards"; proof.lifetime = .keepAlways; add(proof)
+        let pin = map.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Tel Aviv")).firstMatch
+        XCTAssertTrue(pin.exists, map.debugDescription); pin.press()
+        XCTAssertTrue(app.buttons["media-native-0"].firstMatch.waitForExistence(timeout: 10))
     }
     func testFolderListModeAppliesToEverySection() {
         let app = login()

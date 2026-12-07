@@ -119,10 +119,11 @@ or every permission/background/interruption scenario on a phone.
 
 ## TestFlight release
 
-Build 143 aligns Devices with the gallery: shared thumbnail cards, compact list
-rows, themed empty-device covers, and the same grid/list preference as folders
-and sharing. Native viewer action toolbars retain a compact video bar, AirPlay,
-and ten-second seeking. Browse contains Folders, Favorites, Devices, Places and
+Build 143 aligns Devices and Places with the gallery: shared thumbnail cards,
+compact list rows, themed empty covers, and the same grid/list preference as
+folders and sharing. Places adds a muted search field and native map pins that
+open their photo galleries. Native viewer action toolbars retain a compact video
+bar, AirPlay, and ten-second seeking. Browse contains Folders, Favorites, Devices, Places and
 Sharing. Folders and shared collections use the same thumbnail grid/list setting
 and small section titles; floating dates stay over the photo area. Search covers
 media and app collections without mode tabs. People & Pets places its muted
