@@ -226,11 +226,13 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(system.isHittable)
         let strip = app.collectionViews["photo-viewer-filmstrip"]
         XCTAssertTrue(strip.exists)
-        XCTAssertLessThanOrEqual(system.frame.maxY, strip.frame.minY - 4, "The filmstrip must remain below native video controls")
+        XCTAssertEqual(system.frame.height, app.frame.height, accuracy: 2, "Video must fill the screen behind the controls")
+        XCTAssertEqual(system.frame.width, app.frame.width, accuracy: 2)
         system.tap()
         XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 5))
         let elapsed = system.staticTexts["Elapsed Time"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(elapsed.frame.maxY, strip.frame.minY - 4, "The filmstrip must remain below native video controls")
         let playPause = system.buttons["Play/Pause"]
         if playPause.label == "Play" { playPause.press() }
         let advanced = expectation(for: NSPredicate(format: "label != %@", "0:00 elapsed"), evaluatedWith: elapsed)
@@ -238,8 +240,8 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["This video could not be played. Check your connection and try again."].exists)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native AVKit video with reachable viewer exit"; proof.lifetime = .keepAlways; add(proof)
         if checkFullscreen {
-            system.buttons["Fullscreen Button"].press()
-            app.swipeDown()
+            let fullscreen = system.buttons["Fullscreen Button"]
+            if fullscreen.exists { fullscreen.press(); app.swipeDown() }
             XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
         }
@@ -249,6 +251,13 @@ final class AppUITests: XCTestCase {
         let cast = XCTAttachment(screenshot: app.screenshot()); cast.name = "Direct AirPlay prepared before TV selection"; cast.lifetime = .keepAlways; add(cast)
         app.buttons["Stop AirPlay"].firstMatch.press()
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+    }
+    func testPortraitVideoUsesFullHeightWithOverlaidControls() {
+        let app = login()
+        let grid = app.collectionViews["device-library-grid"]
+        let video = grid.cells["imadeo-portrait-video.mp4"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 10)); video.press()
+        verifyNativeViewer(app)
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch

@@ -134,7 +134,7 @@ struct RemoteMediaPage: View {
     @State private var retry = 0
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
-        if let player = playback.player { InlineVideo(player: player, onTap: onTap).padding(.bottom, NativeMediaViewerStyle.videoBottomInset) }
+        if let player = playback.player { InlineVideo(player: player, onTap: onTap) }
         else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }

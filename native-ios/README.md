@@ -101,6 +101,10 @@ xcrun simctl addmedia booted mobile/assets/icon.png
 ffmpeg -y -i native-ios/TestSupport/video.mp4 -c copy \
   -metadata creation_time=2027-01-01T00:00:00Z /tmp/imadeo-native-video150.mp4
 xcrun simctl addmedia booted /tmp/imadeo-native-video150.mp4
+ffmpeg -y -i native-ios/TestSupport/video.mp4 -vf "crop=320:180,transpose=clock" \
+  -c:v libx264 -pix_fmt yuv420p -c:a copy \
+  -metadata creation_time=2027-01-03T00:00:00Z /tmp/imadeo-portrait-video.mp4
+xcrun simctl addmedia booted /tmp/imadeo-portrait-video.mp4
 xcrun simctl privacy booted grant photos app.imadeo.mobile.nativeqa
 xcodebuild -project native-ios/Imadeo.xcodeproj -scheme Imadeo \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' \

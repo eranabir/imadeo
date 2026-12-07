@@ -27,6 +27,63 @@ import AVKit
         XCTAssertTrue(second.allowsExternalPlayback)
         XCTAssertTrue(second.usesExternalPlaybackWhileExternalScreenIsActive)
     }
+    func testPortraitVideoKeepsFullCanvasWhenFilmstripReservesControlSpace() async throws {
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "video", withExtension: "mp4"))
+        let asset = AVURLAsset(url: input)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        // Rotation metadata creates a real portrait source without requiring a
+        // live video compositor, which the Simulator cannot always decode.
+        let size = try await track.load(.naturalSize)
+        let composition = AVMutableComposition()
+        let portraitTrack = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try portraitTrack.insertTimeRange(CMTimeRange(start: .zero, duration: try await asset.load(.duration)), of: track, at: .zero)
+        portraitTrack.preferredTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: size.height, ty: 0)
+        let item = AVPlayerItem(asset: composition)
+        let player = AVPlayer(playerItem: item)
+        let controller = NativeInlineVideoController(player: player)
+        let host = UIViewController()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 461, height: 678)
+        window.rootViewController = host
+        NativeMediaViewerStyle.installCanvas(controller, in: host)
+        let strip = PhotoFilmstrip(frame: .zero); strip.isHidden = true
+        _ = NativeMediaViewerStyle.installFilmstrip(strip, in: host)
+        window.makeKeyAndVisible(); host.view.layoutIfNeeded()
+        defer {
+            player.pause(); window.isHidden = true; window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        let system = try XCTUnwrap(controller.children.first as? AVPlayerViewController)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in system.isReadyForDisplay || item.status == .failed }, object: nil)
+        player.play()
+        await fulfillment(of: [ready], timeout: 10)
+        XCTAssertEqual(item.status, .readyToPlay, item.error?.localizedDescription ?? "Portrait source should decode")
+        XCTAssertTrue(system.isReadyForDisplay)
+        player.pause(); controller.view.layoutIfNeeded()
+        let fullVideo = system.videoBounds
+        let scale = min(host.view.bounds.width / size.height, host.view.bounds.height / size.width)
+        XCTAssertEqual(controller.view.frame, host.view.bounds)
+        XCTAssertEqual(fullVideo.width, size.height * scale, accuracy: 1)
+        XCTAssertEqual(fullVideo.height, size.width * scale, accuracy: 1)
+        XCTAssertEqual(fullVideo.midX, host.view.bounds.midX, accuracy: 1)
+        XCTAssertEqual(fullVideo.midY, host.view.bounds.midY, accuracy: 1)
+
+        strip.isHidden = false
+        host.view.setNeedsLayout(); controller.view.setNeedsLayout()
+        host.view.layoutIfNeeded(); controller.view.layoutIfNeeded()
+        await Task.yield()
+        system.view.layoutIfNeeded()
+        XCTAssertEqual(system.view.frame, controller.view.bounds, "Control space must not shrink the video canvas")
+        XCTAssertEqual(system.videoBounds.minY, fullVideo.minY, accuracy: 1)
+        XCTAssertEqual(system.videoBounds.height, fullVideo.height, accuracy: 1)
+        XCTAssertEqual(system.videoBounds.width, fullVideo.width, accuracy: 1)
+        let filmstripTop = strip.convert(strip.bounds, to: system.view).minY
+        XCTAssertGreaterThan(system.additionalSafeAreaInsets.bottom, 0)
+        XCTAssertLessThanOrEqual(system.view.safeAreaLayoutGuide.layoutFrame.maxY, filmstripTop - 7, "Only native playback controls reserve space above the filmstrip")
+    }
     func testEditedPhotosCompositionIsRenderedToTransferableMovieAndCleanedUp() async throws {
         let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "video", withExtension: "mp4"))
         let movie = AVURLAsset(url: input)

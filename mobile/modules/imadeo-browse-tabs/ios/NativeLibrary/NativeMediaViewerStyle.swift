@@ -10,14 +10,13 @@ import UIKit
     static var mediaBadgeTint: UIColor { LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) }
     static let filmstripHeight: CGFloat = 44
     static let filmstripBottomSpacing: CGFloat = 24
-    static let videoBottomInset: CGFloat = filmstripHeight + filmstripBottomSpacing + 8
     static func installCanvas(_ child: UIViewController, in parent: UIViewController) {
         parent.addChild(child); parent.view.addSubview(child.view); child.didMove(toParent: parent)
         child.view.translatesAutoresizingMaskIntoConstraints = false
         child.view.accessibilityIdentifier = "photo-viewer-canvas"
         NSLayoutConstraint.activate([
             child.view.topAnchor.constraint(equalTo: parent.view.topAnchor), child.view.bottomAnchor.constraint(equalTo: parent.view.bottomAnchor),
-            child.view.leadingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.leadingAnchor), child.view.trailingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.trailingAnchor)
+            child.view.leadingAnchor.constraint(equalTo: parent.view.leadingAnchor), child.view.trailingAnchor.constraint(equalTo: parent.view.trailingAnchor)
         ])
     }
     static func installFilmstrip(_ strip: PhotoFilmstrip, in parent: UIViewController) -> NSLayoutConstraint {

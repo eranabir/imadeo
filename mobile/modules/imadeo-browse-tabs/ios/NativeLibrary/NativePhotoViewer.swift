@@ -257,9 +257,7 @@ import AVKit
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews(); scroll.frame = view.bounds
-        var videoFrame = view.safeAreaLayoutGuide.layoutFrame
-        videoFrame.size.height = max(0, videoFrame.height - NativeMediaViewerStyle.videoBottomInset)
-        video?.view.frame = videoFrame
+        video?.view.frame = view.bounds
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         scroll.setNeedsLayout(); scroll.layoutIfNeeded()
         guard asset.mediaType != .video, view.bounds.width > 0, view.bounds.size != requestedSize else { return }

@@ -46,17 +46,20 @@ import AVKit
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard !isPresentingFullscreen else { return }
-        var frame = view.bounds
+        if playback.view.frame != view.bounds { playback.view.frame = view.bounds }
+        var bottomInset: CGFloat = 0
         var ancestor = view.superview
         while let container = ancestor {
             if let strip = container.subviews.first(where: { $0 is PhotoFilmstrip && !$0.isHidden }) {
                 let top = strip.convert(strip.bounds, to: view).minY
-                frame.size.height = min(frame.height, max(0, top - 8))
+                // Reserve space for controls without reducing the video image.
+                bottomInset = max(0, view.bounds.maxY - top + 8 - view.safeAreaInsets.bottom)
                 break
             }
             ancestor = container.superview
         }
-        if playback.view.frame != frame { playback.view.frame = frame }
+        let insets = UIEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0)
+        if playback.additionalSafeAreaInsets != insets { playback.additionalSafeAreaInsets = insets }
     }
     func recordState(_ event: String) {
 #if DEBUG
@@ -116,13 +119,14 @@ import AVKit
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
         isPresentingFullscreen = true
+        playback.additionalSafeAreaInsets = .zero
         coordinator.animate(alongsideTransition: nil) { [weak self] context in
-            if context.isCancelled { self?.isPresentingFullscreen = false }
+            if context.isCancelled { self?.isPresentingFullscreen = false; self?.view.setNeedsLayout() }
         }
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
         coordinator.animate(alongsideTransition: nil) { [weak self] context in
-            if !context.isCancelled { self?.isPresentingFullscreen = false }
+            if !context.isCancelled { self?.isPresentingFullscreen = false; self?.view.setNeedsLayout() }
         }
     }
 }
