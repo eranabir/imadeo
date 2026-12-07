@@ -55,7 +55,12 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/api/albums')return json([album,secondAlbum]);
  if(/^\/api\/albums\/album-[ab]$/.test(url.pathname))return json({...album,assets:[asset(0),asset(1)],pagination:{page:1,size:60,total:2}});
- if(url.pathname==='/api/devices')return json([{id:'device-a',name:'Native device',assetCount:2,clientId:'different-device'}]);
+ if(url.pathname==='/api/devices')return json([
+  {id:'device-a',name:'Native device',assetCount:2,clientId:'different-device',coverAssetId:'native-0'},
+  {id:'device-empty',name:'iPhone Duo',assetCount:0,clientId:'empty-device',coverAssetId:null},
+  {id:'device-b',name:'iPhone',assetCount:142,clientId:'another-device',coverAssetId:'native-1'},
+  {id:'device-c',name:'iPhone',assetCount:1,clientId:'third-device',coverAssetId:'native-2'},
+ ]);
  if(url.pathname==='/api/people-and-pets')return json([subject]);
  if((url.pathname==='/api/assets'&&url.searchParams.has('filename'))||url.pathname==='/api/assets/search/context'){
   const text=(url.searchParams.get('filename')??url.searchParams.get('text')??'').toLowerCase();
@@ -64,7 +69,7 @@ const server=http.createServer(async(req,res)=>{
   return json({items:matches.slice((page-1)*size,page*size),pagination:{page,size,total:matches.length,pages:Math.ceil(matches.length/size)}});
  }
  if(url.pathname==='/api/assets'||url.pathname.includes('/search/')||url.pathname.endsWith('/assets')||url.pathname.startsWith('/api/albums/')){
-  const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60),total=url.searchParams.has('isFavorite')?(favorite?1:0):22680;
+  const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60),total=url.searchParams.get('deviceId')==='device-empty'?0:url.searchParams.has('isFavorite')?(favorite?1:0):22680;
   const items=Array.from({length:Math.max(0,Math.min(size,total-(page-1)*size))},(_,i)=>asset((page-1)*size+i));
   return json({items,assets:items,pagination:{page,size,total,pages:Math.ceil(total/size)}})
  }

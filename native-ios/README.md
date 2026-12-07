@@ -119,7 +119,9 @@ or every permission/background/interruption scenario on a phone.
 
 ## TestFlight release
 
-Build 142 uses native viewer action toolbars with a compact video bar, AirPlay,
+Build 143 aligns Devices with the gallery: shared thumbnail cards, compact list
+rows, themed empty-device covers, and the same grid/list preference as folders
+and sharing. Native viewer action toolbars retain a compact video bar, AirPlay,
 and ten-second seeking. Browse contains Folders, Favorites, Devices, Places and
 Sharing. Folders and shared collections use the same thumbnail grid/list setting
 and small section titles; floating dates stay over the photo area. Search covers
@@ -139,7 +141,7 @@ Before distributing, verify bundle/version/build, exact source SHA, signature,
 absence of Expo/React Native frameworks and JavaScript, and Apple processing
 without validation errors. This native beta changes no server schema. If login,
 backup integrity or private-media access regresses, stop distributing this build
-and select the previous validated TestFlight build (currently 1.1.0 (141)) while investigating.
+and select the previous validated TestFlight build (currently 1.1.0 (142)) while investigating.
 
 ### Photos-style viewer chrome
 

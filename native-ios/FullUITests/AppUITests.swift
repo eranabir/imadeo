@@ -280,6 +280,43 @@ final class AppUITests: XCTestCase {
         tabs[0].press(); XCTAssertTrue(folder.waitForExistence(timeout: 5))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Requested Browse sections and shared native menu"; proof.lifetime = .keepAlways; add(proof)
     }
+    func testDevicesUseGalleryCardsAndTheSharedListSetting() {
+        let app = login()
+        app.buttons["Browse"].firstMatch.press()
+        let options = app.buttons["Options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5)); options.press()
+        if app.buttons["Show as grid"].firstMatch.exists { app.buttons["Show as grid"].firstMatch.press() }
+        else { app.buttons["Show as list"].firstMatch.press(); options.press(); app.buttons["Show as grid"].firstMatch.press() }
+        let folder = app.buttons["container-folder:folder-a"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        let cardHeight = folder.frame.height
+        app.buttons["browse-Devices"].press()
+        let device = app.buttons["device-device-a"].firstMatch
+        let empty = app.buttons["device-device-empty"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 10))
+        XCTAssertEqual(device.frame.height, cardHeight, accuracy: 1)
+        XCTAssertEqual(empty.frame.height, cardHeight, accuracy: 1)
+        XCTAssertEqual(device.frame.minY, empty.frame.minY, accuracy: 1)
+        XCTAssertTrue(app.staticTexts["142 items"].exists)
+        XCTAssertTrue(app.staticTexts["1 item"].exists)
+        XCTAssertFalse(app.tables.firstMatch.exists, "Device libraries share the gallery rather than a grouped settings list")
+        let grid = XCTAttachment(screenshot: app.screenshot()); grid.name = "Devices gallery cards"; grid.lifetime = .keepAlways; add(grid)
+        options.press(); app.buttons["Show as list"].firstMatch.press()
+        XCTAssertEqual(device.frame.height, 58, accuracy: 1)
+        XCTAssertEqual(empty.frame.height, 58, accuracy: 1)
+        XCTAssertEqual(device.frame.minX, empty.frame.minX, accuracy: 1)
+        let rowHeight = device.frame.height
+        let list = XCTAttachment(screenshot: app.screenshot()); list.name = "Devices compact thumbnail rows"; list.lifetime = .keepAlways; add(list)
+        app.buttons["browse-Folders"].press()
+        XCTAssertTrue(folder.waitForExistence(timeout: 5)); XCTAssertEqual(folder.frame.height, rowHeight, accuracy: 1)
+        app.buttons["browse-Devices"].press()
+        empty.press()
+        XCTAssertTrue(app.staticTexts["No photos"].firstMatch.waitForExistence(timeout: 10))
+        let back = app.buttons["BackButton"].firstMatch
+        if back.exists { back.press() } else { app.navigationBars.buttons.firstMatch.press() }
+        XCTAssertTrue(device.waitForExistence(timeout: 5)); device.press()
+        XCTAssertTrue(app.buttons["media-native-0"].firstMatch.waitForExistence(timeout: 10))
+    }
     func testSharingUsesGalleryCardsAndTheSharedListSetting() {
         let app = login()
         app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Sharing"].press()

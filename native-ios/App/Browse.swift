@@ -109,8 +109,46 @@ struct DevicesView: View {
     var showsTitle = true
     @EnvironmentObject var store: AppState
     @State private var devices: [Item] = []
-    var body: some View { List(devices) { item in NavigationLink { DeviceView(item: item) } label: { VStack(alignment: .leading) { Text(item.title); Text(item["assetCount"].text + " items").font(.caption).foregroundStyle(.secondary) } } }.imadeoPage().imadeoTitle("Devices", visible: showsTitle)
-        .task(id: store.revision) { do { devices = try await store.api.json("/devices").items.map(Item.init) } catch { store.show(error) } }
+    @State private var loading = true
+    @State private var error: String?
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: store.listView ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: store.listView ? 2 : 12) {
+                ForEach(devices) { item in
+                    NavigationLink { DeviceView(item: item) } label: {
+                        CollectionCard(title: item.title, subtitle: "\(item["assetCount"].count.formatted()) " + (item["assetCount"].count == 1 ? "item" : "items"), list: store.listView) {
+                            GeometryReader { proxy in
+                                Group {
+                                    if !item["coverAssetId"].text.isEmpty {
+                                        ServerThumbnail(path: "/assets/\(item["coverAssetId"].text)/thumbnail")
+                                    } else {
+                                        ZStack { Color(uiColor: LibraryTheme.raised); Image(systemName: "externaldrive").font(.title).foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
+                                    }
+                                }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                            }
+                        }
+                    }.buttonStyle(.plain).accessibilityIdentifier("device-" + item.id)
+                }
+            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+            if let error { PageError(message: error) { Task { await load() } }.padding(.horizontal, 16) }
+            if loading { ProgressView().frame(maxWidth: .infinity) }
+        }.accessibilityIdentifier("devices-collection").imadeoPage().imadeoTitle("Devices", visible: showsTitle)
+            .overlay {
+                if devices.isEmpty && !loading && error == nil {
+                    ContentUnavailableView("No devices", systemImage: "externaldrive", description: Text("Devices will appear here after backing up photos and videos."))
+                }
+            }
+            .toolbar { ToolbarItem(placement: .primaryAction) { Menu("Options", systemImage: "ellipsis.circle") {
+                Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
+            } } }
+            .task(id: store.revision) { await load() }
+            .refreshable { await load() }
+    }
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do { devices = try await store.api.json("/devices").items.map(Item.init); error = nil }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 struct DeviceView: View {
@@ -373,26 +411,40 @@ struct ContainerCollection: View {
         }
     }
     private func card(_ node: ContainerNode) -> some View {
+        CollectionCard(title: node.item.title, subtitle: node.contentsSummary, list: list, selected: controls.selected.contains(node.id)) {
+            ContainerCover(node: node)
+        }
+    }
+}
+
+/// Shared presentation for folder, album and device libraries.
+struct CollectionCard<Cover: View>: View {
+    let title: String
+    let subtitle: String
+    let list: Bool
+    var selected = false
+    @ViewBuilder let cover: Cover
+    var body: some View {
         Group {
             if list {
                 HStack(spacing: 12) {
-                    ContainerCover(node: node).frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
-                    caption(node).frame(maxWidth: .infinity, alignment: .leading)
-                    if controls.selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
+                    cover.frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+                    caption.frame(maxWidth: .infinity, alignment: .leading)
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
                 }.frame(height: 58)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    ContainerCover(node: node).frame(height: 96).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
-                        .overlay(alignment: .topTrailing) { if controls.selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) } }
-                    caption(node)
+                    cover.frame(height: 96).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+                        .overlay(alignment: .topTrailing) { if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) } }
+                    caption
                 }.padding(12).frame(height: 184)
             }
         }.frame(maxWidth: .infinity).background(list ? Color.clear : Color(uiColor: LibraryTheme.surface), in: RoundedRectangle(cornerRadius: LibraryTheme.radiusMd)).contentShape(Rectangle())
     }
-    private func caption(_ node: ContainerNode) -> some View {
+    private var caption: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(node.item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(list ? 1 : 2).frame(height: list ? nil : 34, alignment: .topLeading)
-            Text(node.contentsSummary).font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(list ? 1 : 2).frame(height: list ? nil : 34, alignment: .topLeading)
+            Text(subtitle).font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
