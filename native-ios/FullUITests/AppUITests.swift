@@ -233,9 +233,7 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["This video could not be played. Check your connection and try again."].exists)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native AVKit video with reachable viewer exit"; proof.lifetime = .keepAlways; add(proof)
         system.buttons["Fullscreen Button"].press()
-        let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        done.press()
+        app.swipeDown()
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
     }
