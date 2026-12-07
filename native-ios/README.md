@@ -234,3 +234,11 @@ Subject creation and search indexing counts are hidden. Connection failures use
 a themed card with a connection icon, explanation and retry button. Both photo
 viewers fit media above the bottom controls and align shorter images downward;
 chrome visibility does not move the photo.
+
+Build 153 adds an AirPlay action to local and server photo sharing. It creates a
+fit-preserving H.264 still/slideshow stream (ten seconds per image, looping) and
+uses AVKit with a persistent native video-device picker. It leaves originals
+unchanged and removes the temporary stream on dismissal. Library video playback
+now materializes every Photos source as a validated H.264/AAC MP4 before creating
+the player, including sources Photos reports as AirPlay-compatible. Actual TV
+playback still needs physical receiver verification.

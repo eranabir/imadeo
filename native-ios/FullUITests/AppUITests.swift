@@ -739,6 +739,29 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Show as list"].exists)
         XCTAssertFalse(app.buttons["Select photos"].exists)
     }
+    func testPhotoShareOffersAirPlayAndLoadsNativePlayer() {
+        let app = login()
+        for local in [true, false] {
+            if local {
+                let grid = app.collectionViews["device-library-grid"]
+                let photo = grid.cells.matching(NSPredicate(format: "label == %@", "landscape.png")).firstMatch
+                for _ in 0..<8 { if photo.exists { break }; grid.swipeUp() }
+                XCTAssertTrue(photo.waitForExistence(timeout: 10)); photo.press()
+            } else { openServerPhotoLibrary(app); app.buttons["Native photo 0.png"].firstMatch.press() }
+            app.buttons["Share original"].firstMatch.press()
+            let airplay = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "AirPlay")).firstMatch
+            _ = airplay.waitForExistence(timeout: 5)
+            let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = "Photo share sheet"; sheet.lifetime = .keepAlways; add(sheet)
+            XCTAssertTrue(airplay.waitForExistence(timeout: 10)); airplay.press()
+            XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.otherElements["photo-airplay-playing"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.alerts["Unable to AirPlay photo"].exists)
+            let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = local ? "Local photo AirPlay player" : "Server photo AirPlay player"; proof.lifetime = .keepAlways; add(proof)
+            app.buttons["Done"].firstMatch.press()
+            XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Close"].firstMatch.press()
+        }
+    }
     func testPhotosStyleLocalAndServerViewer() {
         XCUIDevice.shared.orientation = .portrait
         let app = login()

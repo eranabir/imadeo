@@ -14,10 +14,9 @@ final class NativeAirPlayVideo {
     deinit { if let directory { try? FileManager.default.removeItem(at: directory) } }
 
     @MainActor static func prepare(_ item: AVPlayerItem) async throws -> NativeAirPlayVideo {
-        let compatible = try await item.asset.load(.isCompatibleWithAirPlayVideo)
-        if item.asset is AVURLAsset, item.videoComposition == nil, compatible {
-            return NativeAirPlayVideo(item: item)
-        }
+        // AirPlay compatibility does not guarantee the receiver can decode a Photos
+        // original (HEVC/HDR, edited compositions, or an iCloud-backed resource).
+        // Materialize a self-contained H.264/AAC file before exposing the player.
         return try await render(item)
     }
     @MainActor static func render(_ item: AVPlayerItem) async throws -> NativeAirPlayVideo {
@@ -46,7 +45,13 @@ final class NativeAirPlayVideo {
                 } onCancel: { export.cancelExport() }
             }
             try Task.checkCancellation()
-            return NativeAirPlayVideo(item: AVPlayerItem(url: url), directory: directory)
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            guard duration.isNumeric, duration.seconds > 0, !tracks.isEmpty else {
+                throw NSError(domain: AVFoundationErrorDomain, code: AVError.fileFailedToParse.rawValue)
+            }
+            return NativeAirPlayVideo(item: AVPlayerItem(asset: asset), directory: directory)
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error

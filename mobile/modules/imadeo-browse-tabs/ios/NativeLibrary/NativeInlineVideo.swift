@@ -34,7 +34,7 @@ import AVKit
         player = next
         if isViewLoaded { playback.player = next; configurePlayback() }
     }
-    private func configurePlayback() {
+    static func configureAudioSession() {
         do {
             let session = AVAudioSession.sharedInstance()
             if session.category != .playback || session.mode != .moviePlayback {
@@ -42,6 +42,9 @@ import AVKit
             }
             try session.setActive(true)
         } catch { NSLog("Could not configure video audio session: %@", error.localizedDescription) }
+    }
+    private func configurePlayback() {
+        Self.configureAudioSession()
         player?.allowsExternalPlayback = true
         player?.usesExternalPlaybackWhileExternalScreenIsActive = true
         itemObservation = player?.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in

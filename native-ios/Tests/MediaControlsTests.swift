@@ -47,6 +47,36 @@ import AVKit
         XCTAssertFalse(FileManager.default.fileExists(atPath: rendered.url.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: input.path))
     }
+    func testOriginalMovieIsMaterializedBeforeAirPlay() async throws {
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "video", withExtension: "mp4"))
+        let prepared = try await NativeAirPlayVideo.prepare(AVPlayerItem(url: input))
+        let movie = try XCTUnwrap(prepared.item.asset as? AVURLAsset)
+        XCTAssertNotEqual(movie.url, input)
+        XCTAssertTrue(prepared.isRendered)
+        let duration = try await movie.load(.duration)
+        XCTAssertGreaterThan(duration.seconds, 0)
+        let tracks = try await movie.loadTracks(withMediaType: .video)
+        let descriptions = try await XCTUnwrap(tracks.first).load(.formatDescriptions)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(try XCTUnwrap(descriptions.first)), kCMVideoCodecType_H264)
+    }
+    func testPhotoAirPlayProducesPlayableH264Movie() async throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80))
+        let image = renderer.image { context in UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 80)) }
+        let action = NativePhotoAirPlayActivity()
+        XCTAssertTrue(action.canPerform(withActivityItems: [image]))
+        XCTAssertFalse(action.canPerform(withActivityItems: [URL(fileURLWithPath: "/tmp/video.mp4")]))
+        let file = try await PhotoAirPlayMovie.create(images: [image])
+        defer { try? FileManager.default.removeItem(at: file) }
+        let movie = AVURLAsset(url: file)
+        let duration = try await movie.load(.duration)
+        XCTAssertEqual(duration.seconds, 10, accuracy: 0.1)
+        let tracks = try await movie.loadTracks(withMediaType: .video)
+        let descriptions = try await XCTUnwrap(tracks.first).load(.formatDescriptions)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(try XCTUnwrap(descriptions.first)), kCMVideoCodecType_H264)
+        let generator = AVAssetImageGenerator(asset: movie)
+        let frame = try await generator.image(at: .zero).image
+        XCTAssertEqual(frame.width, 1920); XCTAssertEqual(frame.height, 1080)
+    }
     func testServerCaptureDatesAcceptFractionalAndLegacyFormats() throws {
         let expected = ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z")!
         for raw in ["2026-12-01T10:00:00.000Z", "2026-12-01T10:00:00Z"] {
