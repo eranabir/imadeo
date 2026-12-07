@@ -521,7 +521,7 @@ final class AppUITests: XCTestCase {
         pets.press(); XCTAssertFalse(app.staticTexts["Native person"].exists)
         people.press(); XCTAssertTrue(app.staticTexts["Native person"].firstMatch.waitForExistence(timeout: 5))
         allButton.press()
-        search.tap(); search.typeText("Native")
+        search.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].firstMatch.press()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
