@@ -128,11 +128,15 @@ extension View { func imadeoPage() -> some View { modifier(NativePageStyle()) } 
 struct PageSearchField: View {
     @Binding var text: String
     var prompt = "Search"
+    var verticalPadding: CGFloat = 8
     var body: some View { HStack(spacing: 10) {
         Image(systemName: "magnifyingglass").foregroundStyle(Color(uiColor: LibraryTheme.muted))
-        TextField(prompt, text: $text).autocorrectionDisabled().textInputAutocapitalization(.never)
+        TextField(prompt, text: $text, prompt: Text(prompt).foregroundColor(Color(uiColor: LibraryTheme.muted)))
+            .foregroundStyle(Color(uiColor: LibraryTheme.text)).autocorrectionDisabled().textInputAutocapitalization(.never)
         if !text.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly) }
-    }.padding(12).background(Color(uiColor: LibraryTheme.surface)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }.padding(.horizontal, 16).padding(.vertical, 8) }
+    }.padding(12).background(Color(uiColor: LibraryTheme.pressed)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("page-search-field")
+        .padding(.horizontal, 16).padding(.vertical, verticalPadding) }
 }
 
 struct PageError: View {
@@ -154,6 +158,20 @@ struct PageError: View {
     }
 }
 
+/** Reuse the Library heading so title metrics and page insets stay identical. */
+struct LibraryPageHeading: UIViewRepresentable {
+    let title: String
+    func makeUIView(context: Context) -> LibraryPageHeader {
+        let view = LibraryPageHeader()
+        view.subtitleLabel.isHidden = true
+        return view
+    }
+    func updateUIView(_ view: LibraryPageHeader, context: Context) { view.titleLabel.text = title }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: LibraryPageHeader, context: Context) -> CGSize? {
+        uiView.systemLayoutSizeFitting(CGSize(width: proposal.width ?? 320, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+    }
+}
+
 struct PageTitle: View {
     let title: String
     var body: some View {
@@ -163,9 +181,18 @@ struct PageTitle: View {
     }
 }
 extension View {
-    func imadeoTitle(_ title: String) -> some View {
-        navigationTitle(title).toolbar {
-            ToolbarItem(placement: .principal) { PageTitle(title: title) }
+    @ViewBuilder func imadeoAddButton() -> some View {
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(Color(uiColor: LibraryTheme.primary)).labelStyle(.iconOnly)
+        } else {
+            self.buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(Color(uiColor: LibraryTheme.primary)).labelStyle(.iconOnly)
         }
+    }
+    @ViewBuilder func imadeoTitle(_ title: String, visible: Bool = true) -> some View {
+        if visible {
+            navigationTitle(title).toolbar {
+                ToolbarItem(placement: .principal) { PageTitle(title: title) }
+            }
+        } else { self }
     }
 }

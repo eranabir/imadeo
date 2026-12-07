@@ -119,6 +119,14 @@ or every permission/background/interruption scenario on a phone.
 
 ## TestFlight release
 
+Build 142 uses native viewer action toolbars with a compact video bar, AirPlay,
+and ten-second seeking. Browse contains Folders, Favorites, Devices, Places and
+Sharing. Folders and shared collections use the same thumbnail grid/list setting
+and small section titles; floating dates stay over the photo area. Search covers
+media and app collections without mode tabs. People & Pets places its muted
+search field below the heading, followed by native icon filter buttons. Compact
+layouts let those filters fill the row, and native Add buttons use the cyan accent.
+
 Version/build live in `project.yml`. Increase the build number before uploading.
 Generate the project, test, commit and push the exact source, archive, then export
 with the certificate matching the provisioning profile. Never store signing
@@ -131,7 +139,7 @@ Before distributing, verify bundle/version/build, exact source SHA, signature,
 absence of Expo/React Native frameworks and JavaScript, and Apple processing
 without validation errors. This native beta changes no server schema. If login,
 backup integrity or private-media access regresses, stop distributing this build
-and select the previous 1.0.1 (128) TestFlight build while investigating.
+and select the previous validated TestFlight build (currently 1.1.0 (141)) while investigating.
 
 ### Photos-style viewer chrome
 

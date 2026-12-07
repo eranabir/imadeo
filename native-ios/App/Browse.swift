@@ -2,46 +2,48 @@ import SwiftUI
 import MapKit
 
 struct BrowseView: View {
-    @State private var shelf = "Photos"
+    @State private var shelf = "Folders"
     var body: some View {
-        VStack(spacing: 0) {
-            PageSections(options: [PageSectionOption(id: "Photos", label: "Photos", symbol: "photo.stack"), .init(id: "Folders", label: "Folders", symbol: "folder"), .init(id: "Albums", label: "Albums", symbol: "square.grid.2x2"), .init(id: "Places", label: "Places", symbol: "mappin.and.ellipse"), .init(id: "Sharing", label: "Sharing", symbol: "square.and.arrow.up")], selection: $shelf).padding(.horizontal, 4).padding(.vertical, 20)
+        VStack(alignment: .leading, spacing: 0) {
+            LibraryPageHeading(title: shelf).accessibilityIdentifier("browse-page-header")
+            PageSections(options: [PageSectionOption(id: "Folders", label: "Folders", symbol: "folder"), .init(id: "Favorites", label: "Favorites", symbol: "heart"), .init(id: "Devices", label: "Devices", symbol: "externaldrive"), .init(id: "Places", label: "Places", symbol: "mappin.and.ellipse"), .init(id: "Sharing", label: "Sharing", symbol: "square.and.arrow.up")], selection: $shelf).accessibilityIdentifier("browse-section-bar").padding(.horizontal, -4).padding(.vertical, 4)
             switch shelf {
-            case "Photos": GalleryView(title: "Browse", path: "/assets")
-            case "Folders": FolderView()
-            case "Albums": AlbumsView()
-            case "Places": PlacesView()
-            default: SharingView()
+            case "Folders": FolderView(showsTitle: false)
+            case "Favorites": GalleryView(title: "Favorites", path: "/assets?isFavorite=true", showsTitle: false)
+            case "Devices": DevicesView(showsTitle: false)
+            case "Places": PlacesView(showsTitle: false)
+            default: SharingView(showsTitle: false)
             }
-        }.background(Color(uiColor: LibraryTheme.bg))
+        }.background(Color(uiColor: LibraryTheme.bg)).navigationTitle("")
     }
 }
 struct FolderView: View {
     @EnvironmentObject var store: AppState
     var folder: Item?
     var locked = false
-    @StateObject private var collectionControls = ContainerControls()
+    var showsTitle = true
+    @StateObject private var collectionControls = CollectionControls(sort: "date", ascending: false)
     @State private var contents = JSON.null
     @State private var devices: [Item] = []
     @State private var create: String?
     @State private var share = false
     private var root: Bool { folder == nil }
     private var path: String { folder.map { "/folders/\($0.id)/contents" } ?? "/folders/root" }
+    private var nodes: [ContainerNode] {
+        contents["folders"].items.map { ContainerNode(item: Item($0), kind: "folder") } + contents["albums"].items.map { ContainerNode(item: Item($0), kind: "album") }
+    }
     var body: some View {
         GalleryView(title: folder?.title ?? "Folders", path: path, itemsKey: "assets", leadingContent: AnyView(VStack(spacing: 12) {
             if root { FolderShortcuts() }
             if !contents["folders"].items.isEmpty || !contents["albums"].items.isEmpty {
-                ContainerCollection(nodes: contents["folders"].items.map { ContainerNode(item: Item($0), kind: "folder") } + contents["albums"].items.map { ContainerNode(item: Item($0), kind: "album") }, locked: locked, controls: collectionControls, showsOptionsButton: false).padding(.horizontal, 16).padding(.vertical, 8)
+                ContainerCollection(nodes: nodes, locked: locked, controls: collectionControls, showsOptionsButton: false, showsSectionTitles: true).padding(.horizontal, 16).padding(.vertical, 8)
             }
-        }), onRefresh: { do { try await readContents() } catch { store.show(error) } }, showEmptyState: contents["folders"].items.isEmpty && contents["albums"].items.isEmpty, additionalOptions: AnyView(Group {
-            if !contents["folders"].items.isEmpty || !contents["albums"].items.isEmpty { Menu("Folders and albums", systemImage: "folder") { ContainerOptions(controls: collectionControls) } }
-            if let folder { ContainerActions(item: folder, kind: "folder") }
-        }))
+        }), onRefresh: { do { try await readContents() } catch { store.show(error) } }, showEmptyState: nodes.isEmpty, additionalOptions: folder.map { AnyView(ContainerActions(item: $0, kind: "folder")) }, showsTitle: showsTitle, sectionTitle: "Photos", containerNodes: nodes, controls: collectionControls)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { Menu("New folder or album", systemImage: "plus") {
+            ToolbarItem(placement: .confirmationAction) { Menu("New folder or album", systemImage: "plus") {
                 Button("New folder", systemImage: "folder.badge.plus") { create = "folder" }
                 Button("New album", systemImage: "rectangle.stack.badge.plus") { create = "album" }
-            } }
+            }.imadeoAddButton() }
         }
         .task(id: store.revision) { do { try await readContents() } catch { store.show(error) } }
         .refreshable { do { try await readContents() } catch { store.show(error) } }
@@ -64,13 +66,14 @@ struct FolderView: View {
 
 }
 struct AlbumsView: View {
+    var showsTitle = true
     @EnvironmentObject var store: AppState
     @State private var albums: [Item] = []
     @State private var create = false
     var body: some View { ScrollView { LazyVStack(alignment: .leading, spacing: 16) {
         HStack { shortcut("Favorites", symbol: "heart") { GalleryView(title: "Favorites", path: "/assets?isFavorite=true") }.frame(maxWidth: 140); Spacer() }
         ContainerCollection(nodes: albums.map { ContainerNode(item: $0, kind: "album") })
-    }.padding(16) }.imadeoPage().imadeoTitle("Albums").toolbar { Button("New album", systemImage: "plus") { create = true } }
+    }.padding(16) }.imadeoPage().imadeoTitle("Albums", visible: showsTitle).toolbar { ToolbarItem(placement: .confirmationAction) { Button("New album", systemImage: "plus") { create = true }.imadeoAddButton() } }
         .task(id: store.revision) { do { albums = try await store.api.json("/albums").items.map(Item.init) } catch { store.show(error) } }
         .sheet(isPresented: $create) { NativeEditForm(title: "New album", fields: [.init("name", "Name")]) { values in _ = try await store.api.json("/albums", method: "POST", fields: ["albumName": .string(values["name"] ?? ""), "folderId": .null]) } }
     }
@@ -103,9 +106,10 @@ struct ContainerActions: View {
     }
 }
 struct DevicesView: View {
+    var showsTitle = true
     @EnvironmentObject var store: AppState
     @State private var devices: [Item] = []
-    var body: some View { List(devices) { item in NavigationLink { DeviceView(item: item) } label: { VStack(alignment: .leading) { Text(item.title); Text(item["assetCount"].text + " items").font(.caption).foregroundStyle(.secondary) } } }.imadeoPage().imadeoTitle("Devices")
+    var body: some View { List(devices) { item in NavigationLink { DeviceView(item: item) } label: { VStack(alignment: .leading) { Text(item.title); Text(item["assetCount"].text + " items").font(.caption).foregroundStyle(.secondary) } } }.imadeoPage().imadeoTitle("Devices", visible: showsTitle)
         .task(id: store.revision) { do { devices = try await store.api.json("/devices").items.map(Item.init) } catch { store.show(error) } }
     }
 }
@@ -124,28 +128,46 @@ struct DeviceView: View {
     }
 }
 struct SharingView: View {
+    var showsTitle = true
     @EnvironmentObject var store: AppState
+    @StateObject private var collectionControls = CollectionControls(sort: "date", ascending: false)
     @State private var folders: [Item] = []
     @State private var albums: [Item] = []
-    var body: some View { List {
-        NavigationLink("Shared photos") { GalleryView(title: "Shared photos", path: "/assets?ownership=shared") }
-        ForEach(folders) { folder in NavigationLink(folder.title) { FolderView(folder: folder) } }
-        ForEach(albums) { album in NavigationLink(album.title) { GalleryView(title: album.title, path: "/albums/\(album.id)", itemsKey: "assets") } }
-    }.imadeoPage().imadeoTitle("Sharing").task(id: store.revision) {
-        do { let root = try await store.api.json("/folders/root?size=1"); folders = root["folders"].items.filter { $0["shared"].flag }.map(Item.init)
+    private var nodes: [ContainerNode] { folders.map { ContainerNode(item: $0, kind: "folder") } + albums.map { ContainerNode(item: $0, kind: "album") } }
+    var body: some View {
+        GalleryView(title: "Sharing", path: "/assets?ownership=shared", leadingContent: AnyView(Group {
+            if !nodes.isEmpty {
+                ContainerCollection(nodes: nodes, controls: collectionControls, showsOptionsButton: false, showsSectionTitles: true, allowsManagement: false)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+        }), onRefresh: { await load() }, showEmptyState: nodes.isEmpty, showsTitle: showsTitle, sectionTitle: "Photos", controls: collectionControls)
+            .task(id: store.revision) { await load() }
+    }
+    private func load() async {
+        do {
+            let root = try await store.api.json("/folders/root?size=1")
+            folders = root["folders"].items.filter { $0["shared"].flag }.map(Item.init)
             albums = try await store.api.json("/albums?shared=true").items.filter { $0["owner"]["id"].text != store.me?.id }.map(Item.init)
         } catch { store.show(error) }
-    } }
+    }
 }
 struct SubjectsView: View {
     @EnvironmentObject var store: AppState
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var items: [Item] = []
     @State private var filter = "All"
     @State private var query = ""
     @State private var status = JSON.null
-    var body: some View { VStack(spacing: 0) {
-        PageSections(options: [.init(id: "All", label: "All", symbol: "person.2"), .init(id: "PERSON", label: "People", symbol: "person"), .init(id: "PET", label: "Pets", symbol: "pawprint")], selection: $filter).padding(.horizontal, 16).padding(.vertical, 12)
-        PageSearchField(text: $query)
+    var body: some View { VStack(alignment: .leading, spacing: 0) {
+        LibraryPageHeading(title: "People & Pets").accessibilityIdentifier("subjects-page-header")
+        PageSearchField(text: $query, verticalPadding: 4)
+        HStack(spacing: 8) {
+            filterBadge("All", value: "All", symbol: "person.2")
+            filterBadge("People", value: "PERSON", symbol: "person")
+            filterBadge("Pets", value: "PET", symbol: "pawprint")
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("subjects-section-bar")
+            .padding(.horizontal, 16).padding(.vertical, 4)
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 16) {
                 ForEach(items.filter { (filter == "All" || $0["kind"].text == filter) && (query.isEmpty || subjectName($0).localizedCaseInsensitiveContains(query)) }) { item in
@@ -155,12 +177,28 @@ struct SubjectsView: View {
                         Text(item["faceCount"].text + " photos").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
                     } }.buttonStyle(.plain)
                 }
-            }.padding(16)
+            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
             if status["processing"].flag { Label("Recognition is processing", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary) }
         }
-    }.imadeoPage().imadeoTitle("People & Pets")
+    }.imadeoPage().navigationTitle("")
         .task(id: store.revision) { do { items = try await store.api.json("/people-and-pets?minFaces=1&size=500").items.map(Item.init); status = try await store.api.json("/people-and-pets/status") } catch { store.show(error) } }
 
+    }
+    @ViewBuilder private func filterBadge(_ title: String, value: String, symbol: String) -> some View {
+        Group {
+            if filter == value {
+                Button { filter = value } label: { filterLabel(title, symbol: symbol) }
+                    .buttonStyle(.borderedProminent).tint(Color(uiColor: LibraryTheme.primary)).foregroundStyle(Color(uiColor: LibraryTheme.onPrimary))
+            } else {
+                Button { filter = value } label: { filterLabel(title, symbol: symbol) }
+                    .buttonStyle(.bordered).tint(Color(uiColor: LibraryTheme.muted)).foregroundStyle(Color(uiColor: LibraryTheme.text))
+            }
+        }.buttonBorderShape(.capsule).accessibilityLabel(title).accessibilityIdentifier("browse-" + value)
+            .accessibilityAddTraits(filter == value ? .isSelected : [])
+    }
+    private func filterLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol).labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)).lineLimit(1)
+            .frame(maxWidth: horizontalSizeClass == .compact ? .infinity : nil)
     }
 }
 
@@ -176,29 +214,10 @@ struct SubjectView: View {
         .sheet(isPresented: $rename) { NativeEditForm(title: "Name", fields: [.init("name", "Name")], initial: ["name": item.title]) { values in _ = try await store.api.json("/people-and-pets/\(item.id)", method: "PUT", fields: values.mapValues(JSON.string)) } }
     }
 }
-struct SearchView: View {
-    @State private var mode = "Smart"
-    @State private var text = ""
-    @State private var query = ""
-    @EnvironmentObject var store: AppState
-    var body: some View { VStack(spacing: 0) {
-        PageSections(options: [.init(id: "Smart", label: "Smart", symbol: "sparkles"), .init(id: "Files", label: "Files", symbol: "photo"), .init(id: "People & Pets", label: "People & Pets", symbol: "person.crop.square"), .init(id: "Places", label: "Places", symbol: "mappin.and.ellipse")], selection: $mode).padding(.horizontal, 16).padding(.vertical, 12)
-        if mode == "Smart" || mode == "Files" { PageSearchField(text: $text, prompt: "Search photos") }
-        switch mode {
-        case "People & Pets": SubjectsView()
-        case "Places": PlacesSearchView()
-        default:
-            if query.isEmpty { ContentUnavailableView("Search your photos", systemImage: "magnifyingglass", description: Text(mode == "Smart" ? "Describe what you remember." : "Search original filenames.")) }
-            else { GalleryView(title: "Search", path: mode == "Smart" ? "/assets/search/context?text=" + escaped(query) : "/assets?filename=" + escaped(query)) }
-        }
-    }.imadeoPage().imadeoTitle("Search")
-        .task(id: text) { do { try await Task.sleep(for: .milliseconds(450)); query = text.trimmingCharacters(in: .whitespacesAndNewlines) } catch {} }
-    }
-}
 struct PlacesView: View {
+    var showsTitle = true
     @EnvironmentObject var store: AppState
     @State private var places: [Item] = []
-    @State private var query = ""
     var body: some View { List {
         Map {
             ForEach(places.filter { !$0["latitude"].text.isEmpty && !$0["longitude"].text.isEmpty }, id: \.placeID) { place in
@@ -207,8 +226,9 @@ struct PlacesView: View {
                 }
             }
         }.frame(height: 240)
-        ForEach(places.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }, id: \.placeID) { place in NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: { HStack { Text([place["city"].text, place["country"].text].filter { !$0.isEmpty }.joined(separator: ", ")); Spacer(); Text(place["count"].text).foregroundStyle(.secondary) } } }
-    }.imadeoPage().imadeoTitle("Places").searchable(text: $query).task { do { places = try await store.api.json("/assets/places").items.map(Item.init) } catch { store.show(error) } }
+        ForEach(places, id: \.placeID) { place in NavigationLink { GalleryView(title: place.title, path: placePath(place)) } label: { HStack { Text([place["city"].text, place["country"].text].filter { !$0.isEmpty }.joined(separator: ", ")); Spacer(); Text(place["count"].text).foregroundStyle(.secondary) } } }
+    }.contentMargins(.top, 0, for: .scrollContent).contentMargins(.leading, 16, for: .scrollContent)
+        .imadeoPage().imadeoTitle("Places", visible: showsTitle).task { do { places = try await store.api.json("/assets/places").items.map(Item.init) } catch { store.show(error) } }
     }
 }
 struct LockedView: View {
@@ -245,7 +265,7 @@ struct LockedContainers: View {
     @State private var items: [Item] = []
     @State private var create = false
     var body: some View { List(items) { item in NavigationLink { if kind == "folder" { FolderView(folder: item, locked: true) } else { GalleryView(title: item.title, path: "/albums/\(item.id)", itemsKey: "assets") } } label: { Text(item.title) }.contextMenu { ContainerActions(item: item, kind: kind) } }
-        .imadeoPage().imadeoTitle("Locked " + (kind == "folder" ? "folders" : "albums")).toolbar { Button("Create", systemImage: "plus") { create = true } }
+        .imadeoPage().imadeoTitle("Locked " + (kind == "folder" ? "folders" : "albums")).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Create", systemImage: "plus") { create = true }.imadeoAddButton() } }
         .task(id: store.revision) { do { let result = try await store.api.json(kind == "folder" ? "/folders/tree?includeLocked=true" : "/albums?includeLocked=true"); items = (kind == "folder" ? flattenFolders(result.items) : result.items.map(Item.init)).filter { $0["isLocked"].flag } } catch { store.show(error) } }
         .sheet(isPresented: $create) { NativeEditForm(title: "New locked " + kind, fields: [.init("name", "Name")]) { values in _ = try await store.api.json(kind == "folder" ? "/folders" : "/albums", method: "POST", fields: [kind == "folder" ? "name" : "albumName": .string(values["name"] ?? ""), "isLocked": .bool(true)]) } }
     }
@@ -290,23 +310,16 @@ struct ContainerNode: Identifiable {
         return photoText + " · \(albums.formatted()) " + (albums == 1 ? "album" : "albums")
     }
 }
-final class ContainerControls: ObservableObject {
-    @Published var selecting = false
-    @Published var selected: Set<String> = []
-    @Published var confirm = false
-    @Published var sort = "name"
-    @Published var ascending = true
-}
 struct ContainerOptions: View {
-    @ObservedObject var controls: ContainerControls
-    @AppStorage("imadeo-container-list") private var list = false
+    @EnvironmentObject var store: AppState
+    @ObservedObject var controls: CollectionControls
     var body: some View {
         Group {
             Picker("Sort containers", selection: $controls.sort) { Label("Name", systemImage: "textformat.abc").tag("name"); Label("Date", systemImage: "calendar").tag("date"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
             Divider()
             Button(controls.ascending ? "Descending" : "Ascending", systemImage: "arrow.up.arrow.down") { controls.ascending.toggle() }
-            Button(list ? "Show as grid" : "Show as list", systemImage: list ? "square.grid.2x2" : "list.bullet") { list.toggle() }
-            Button(controls.selecting ? "Done selecting" : "Select folders and albums", systemImage: "checkmark.circle") { controls.selecting.toggle(); controls.selected = [] }
+            Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
+            Button(controls.selecting ? "Done selecting" : "Select folders and albums", systemImage: "checkmark.circle") { controls.selecting.toggle(); controls.clearSelection() }
         }.labelStyle(.titleAndIcon)
     }
 }
@@ -314,30 +327,50 @@ struct ContainerCollection: View {
     @EnvironmentObject var store: AppState
     let nodes: [ContainerNode]
     var locked = false
-    @AppStorage("imadeo-container-list") private var list = false
-    @StateObject var controls = ContainerControls()
+    @StateObject var controls = CollectionControls()
     var showsOptionsButton = true
+    var showsSectionTitles = false
+    var allowsManagement = true
+    private var list: Bool { store.listView }
     private var sorted: [ContainerNode] { nodes.sorted { a, b in
         let lhs = controls.sort == "name" ? a.item.title : controls.sort == "type" ? a.kind : a.item["createdAt"].text
         let rhs = controls.sort == "name" ? b.item.title : controls.sort == "type" ? b.kind : b.item["createdAt"].text
         return controls.ascending ? lhs.localizedStandardCompare(rhs) == .orderedAscending : lhs.localizedStandardCompare(rhs) == .orderedDescending
     } }
-    var body: some View { LazyVGrid(columns: list ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-        ForEach(sorted) { node in
-            Group {
-                if controls.selecting { Button { controls.selected = LibrarySelection.toggling(node.id, in: controls.selected) } label: { card(node) } }
-                else { NavigationLink { if node.kind == "folder" { FolderView(folder: node.item, locked: locked) } else { GalleryView(title: node.item.title, path: "/albums/\(node.item.id)", itemsKey: "assets") } } label: { card(node) }.contextMenu { ContainerActions(item: node.item, kind: node.kind) } }
-            }.buttonStyle(.plain).accessibilityLabel(node.item.title).accessibilityIdentifier("container-" + node.id)
+    var body: some View { LazyVStack(alignment: .leading, spacing: 12) {
+        if showsSectionTitles {
+            ForEach(["folder", "album"], id: \.self) { kind in
+                let entries = sorted.filter { $0.kind == kind }
+                if !entries.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        GallerySectionHeading(title: kind == "folder" ? "Folders" : "Albums")
+                        collection(entries)
+                    }
+                }
+            }
+        } else {
+            collection(sorted)
         }
     }.toolbar {
-        if showsOptionsButton { ToolbarItem(placement: .primaryAction) { Menu("Folder and album options", systemImage: "ellipsis.circle") { ContainerOptions(controls: controls) } } }
-        if controls.selecting && !controls.selected.isEmpty { ToolbarItem(placement: .bottomBar) {
+        if allowsManagement && showsOptionsButton { ToolbarItem(placement: .primaryAction) { Menu("Folder and album options", systemImage: "ellipsis.circle") { ContainerOptions(controls: controls) } } }
+        if allowsManagement && showsOptionsButton && controls.selecting && !controls.selected.isEmpty { ToolbarItem(placement: .bottomBar) {
             HStack { Text("\(controls.selected.count) selected"); Button("Move to Trash", role: .destructive) { controls.confirm = true } }
         } }
     }.confirmationDialog("Move selected folders, albums and their contents to Trash?", isPresented: $controls.confirm) { Button("Move to Trash", role: .destructive) { store.run {
         defer { controls.selected = []; controls.selecting = false; store.libraryChanged() }
         for node in nodes where controls.selected.contains(node.id) { _ = try await store.api.json("/" + (node.kind == "folder" ? "folders" : "albums") + "/" + node.item.id, method: "DELETE") }
     } } }
+    }
+    private func collection(_ entries: [ContainerNode]) -> some View {
+        LazyVGrid(columns: list ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: list ? 2 : 12) {
+            ForEach(entries) { node in
+                Group {
+                    if allowsManagement && controls.selecting { Button { controls.selected = LibrarySelection.toggling(node.id, in: controls.selected) } label: { card(node) } }
+                    else { NavigationLink { if node.kind == "folder" { FolderView(folder: node.item, locked: locked) } else { GalleryView(title: node.item.title, path: "/albums/\(node.item.id)", itemsKey: "assets") } } label: { card(node) }.contextMenu { if allowsManagement { ContainerActions(item: node.item, kind: node.kind) } } }
+                }.buttonStyle(.plain).accessibilityLabel(node.item.title).accessibilityIdentifier("container-" + node.id)
+                    .accessibilityValue(allowsManagement && controls.selecting ? (controls.selected.contains(node.id) ? "Selected" : "Not selected") : "")
+            }
+        }
     }
     private func card(_ node: ContainerNode) -> some View {
         Group {
@@ -346,7 +379,7 @@ struct ContainerCollection: View {
                     ContainerCover(node: node).frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
                     caption(node).frame(maxWidth: .infinity, alignment: .leading)
                     if controls.selected.contains(node.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
-                }.padding(.horizontal, 12).frame(height: 72)
+                }.frame(height: 58)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ContainerCover(node: node).frame(height: 96).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
@@ -354,11 +387,11 @@ struct ContainerCollection: View {
                     caption(node)
                 }.padding(12).frame(height: 184)
             }
-        }.frame(maxWidth: .infinity).background(Color(uiColor: LibraryTheme.surface), in: RoundedRectangle(cornerRadius: LibraryTheme.radiusMd))
+        }.frame(maxWidth: .infinity).background(list ? Color.clear : Color(uiColor: LibraryTheme.surface), in: RoundedRectangle(cornerRadius: LibraryTheme.radiusMd)).contentShape(Rectangle())
     }
     private func caption(_ node: ContainerNode) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(node.item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(2).frame(height: 34, alignment: .topLeading)
+            Text(node.item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(list ? 1 : 2).frame(height: list ? nil : 34, alignment: .topLeading)
             Text(node.contentsSummary).font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -400,9 +433,8 @@ private struct ContainerCover: View {
 }
 private struct FolderShortcuts: View {
     var body: some View { HStack(spacing: 12) {
-        shortcut("Archived", symbol: "archivebox") { GalleryView(title: "Archived", path: "/assets?visibility=ARCHIVE") }
-        shortcut("Devices", symbol: "externaldrive") { DevicesView() }
-        shortcut("Favorites", symbol: "heart") { GalleryView(title: "Favorites", path: "/assets?isFavorite=true") }
+        shortcut("Archived", symbol: "archivebox") { GalleryView(title: "Archived", path: "/assets?visibility=ARCHIVE") }.frame(maxWidth: 140)
+        Spacer()
     }.padding(.horizontal, 16).padding(.vertical, 8) }
 }
 private func shortcut<Destination: View>(_ title: String, symbol: String, @ViewBuilder destination: () -> Destination) -> some View {

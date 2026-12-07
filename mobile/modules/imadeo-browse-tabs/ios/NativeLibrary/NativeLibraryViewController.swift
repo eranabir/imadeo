@@ -45,7 +45,7 @@ import PhotosUI
         header.accessibilityIdentifier = "library-page-header"; collection.accessibilityIdentifier = "device-library-grid"
         header.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(header)
         let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([header.leadingAnchor.constraint(equalTo: safe.leadingAnchor), header.trailingAnchor.constraint(equalTo: safe.trailingAnchor), header.topAnchor.constraint(equalTo: safe.topAnchor), header.heightAnchor.constraint(greaterThanOrEqualToConstant: 64), collection.leadingAnchor.constraint(equalTo: safe.leadingAnchor), collection.trailingAnchor.constraint(equalTo: safe.trailingAnchor), collection.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8), collection.bottomAnchor.constraint(equalTo: safe.bottomAnchor)])
+        NSLayoutConstraint.activate([header.leadingAnchor.constraint(equalTo: safe.leadingAnchor), header.trailingAnchor.constraint(equalTo: safe.trailingAnchor), header.topAnchor.constraint(equalTo: safe.topAnchor), header.heightAnchor.constraint(greaterThanOrEqualToConstant: 64), collection.leadingAnchor.constraint(equalTo: safe.leadingAnchor), collection.trailingAnchor.constraint(equalTo: safe.trailingAnchor), collection.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4), collection.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
         data = UICollectionViewDiffableDataSource<String, String>(collectionView: collection) { [weak self] collection, indexPath, id in
             guard let self, let asset = self.byID[id], let cell = collection.dequeueReusableCell(withReuseIdentifier: NativePhotoCell.reuseID, for: indexPath) as? NativePhotoCell else { return nil }
             let size = self.cellSize(); let scale = collection.traitCollection.displayScale
@@ -80,6 +80,12 @@ import PhotosUI
     public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(false, animated: false); refreshCells() }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // Draw to the screen edge while allowing the last row to clear system chrome.
+        let bottom = view.safeAreaInsets.bottom
+        if collection.contentInset.bottom != bottom {
+            collection.contentInset.bottom = bottom
+            collection.verticalScrollIndicatorInsets.bottom = bottom
+        }
         let width = collection.bounds.width - collection.adjustedContentInset.left - collection.adjustedContentInset.right
         if width != lastWidth { lastWidth = width; collection.collectionViewLayout.invalidateLayout() }
     }
@@ -182,7 +188,7 @@ import PhotosUI
         if selecting { selected = LibrarySelection.toggling(id, in: selected); updateActions(); refreshCells(); return }
         guard let start = assets.firstIndex(where: { $0.localIdentifier == id }) else { return }
         let viewer = NativePhotoViewer(assets: assets, start: start, host: host)
-        let navigation = NativeLibraryNavigationController(rootViewController: viewer); navigation.modalPresentationStyle = .fullScreen
+        let navigation = UINavigationController(rootViewController: viewer); navigation.modalPresentationStyle = .fullScreen
         present(navigation, animated: true)
     }
     @objc private func beginSelection(_ gesture: UILongPressGestureRecognizer) {

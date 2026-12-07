@@ -184,5 +184,5 @@ struct InlineVideo: UIViewControllerRepresentable {
     let player: AVPlayer
     var onTap: (() -> Void)?
     func makeUIViewController(context: Context) -> NativeInlineVideoController { NativeInlineVideoController(player: player) }
-    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player); view.onToggleChrome = onTap }
+    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player) }
 }

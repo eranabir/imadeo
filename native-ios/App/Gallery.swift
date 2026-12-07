@@ -2,6 +2,18 @@ import SwiftUI
 
 struct MediaDay { var day: String; var items: [Item] }
 struct GalleryRoute: Identifiable { let id = UUID(); var items: [Item]; var index: Int; var total: Int; var path: String; var itemsKey: String }
+final class CollectionControls: ObservableObject {
+    @Published var selecting = false
+    @Published var selected: Set<String> = []
+    @Published var selectedPhotos: Set<String> = []
+    @Published var confirm = false
+    @Published var sort: String
+    @Published var ascending: Bool
+    init(sort: String = "name", ascending: Bool = true) { self.sort = sort; self.ascending = ascending }
+    var selectedCount: Int { selected.count + selectedPhotos.count }
+    func clearSelection() { selected = []; selectedPhotos = [] }
+    func finishSelection() { selecting = false; clearSelection() }
+}
 struct GalleryView: View {
     @EnvironmentObject var store: AppState
     let title: String
@@ -12,20 +24,32 @@ struct GalleryView: View {
     var onRefresh: (() async -> Void)?
     var showEmptyState = true
     var additionalOptions: AnyView?
+    var showsTitle = true
+    var sectionTitle: String?
+    var containerNodes: [ContainerNode] = []
+    @StateObject var controls = CollectionControls(sort: "date", ascending: false)
     @State private var items: [Item] = []
     @State private var page = 0
     @State private var total = 0
     @State private var loading = false
     @State private var hasMore = true
-    @State private var selecting = false
-    @State private var selected: Set<String> = []
-    @State private var sort = "date"
-    @State private var order = "desc"
     @State private var error: String?
     @State private var viewer: GalleryRoute?
     @State private var loadEpoch = 0
     @State private var headerWidth: CGFloat = 280
+    @State private var leadingContentHeight: CGFloat = 0
     @State private var dayPositions: [String: CGFloat] = [:]
+    @State private var photoBounds: CGRect?
+    private var selecting: Bool {
+        get { controls.selecting }
+        nonmutating set { controls.selecting = newValue }
+    }
+    private var selected: Set<String> {
+        get { controls.selectedPhotos }
+        nonmutating set { controls.selectedPhotos = newValue }
+    }
+    private var sort: String { controls.sort }
+    private var order: String { controls.ascending ? "asc" : "desc" }
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: 120), spacing: 2)] }
     private var identity: String { "\(path)-\(sort)-\(order)-\(store.revision)" }
     private var sections: [MediaDay] {
@@ -44,26 +68,48 @@ struct GalleryView: View {
         guard let item = (underTop ?? positioned.min { $0.1 < $1.1 })?.0 else { return sections.first }
         return sections.first { $0.items.contains { $0.id == item.id } }
     }
+    private var showsDateBadge: Bool {
+        guard let photoBounds, photoBounds.maxY > 0 else { return false }
+        return selecting ? photoBounds.minY <= 6 : photoBounds.minY < -12
+    }
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-                if let leadingContent { leadingContent }
-                if let error { PageError(message: error) { Task { await load(reset: true) } } }
-                if store.listView {
-                    LazyVStack(spacing: 2) { ForEach(items) { item in timelineTile(item).frame(height: 58) } }
-                } else {
-                    LazyVGrid(columns: columns, spacing: 2) { ForEach(items) { item in timelineTile(item).aspectRatio(1, contentMode: .fit) } }
+                if let leadingContent {
+                    leadingContent.background { GeometryReader { proxy in
+                        Color.clear.preference(key: GalleryLeadingHeight.self, value: proxy.size.height)
+                    } }
                 }
+                if let error { PageError(message: error) { Task { await load(reset: true) } } }
+                if let sectionTitle, !items.isEmpty {
+                    GallerySectionHeading(title: sectionTitle).padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+                }
+                Group {
+                    if store.listView {
+                        LazyVStack(spacing: 2) { ForEach(items) { item in timelineTile(item).frame(height: 58) } }
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 2) { ForEach(items) { item in timelineTile(item).aspectRatio(1, contentMode: .fit) } }
+                    }
+                }.background { GeometryReader { proxy in
+                    Color.clear.preference(key: GalleryPhotoBounds.self, value: proxy.frame(in: .named("photo-timeline")))
+                } }
                 if loading { ProgressView().frame(maxWidth: .infinity) }
-                if showEmptyState && items.isEmpty && !loading && error == nil { ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here.")) }
             }
         }.background { GeometryReader { proxy in
             Color.clear.onAppear { headerWidth = max(0, proxy.size.width - 32) }
                 .onChange(of: proxy.size.width) { _, width in headerWidth = max(0, width - 32) }
         } }.accessibilityIdentifier("server-photo-grid").coordinateSpace(name: "photo-timeline")
             .onPreferenceChange(GalleryDayPositions.self) { dayPositions = $0 }
+            .onPreferenceChange(GalleryPhotoBounds.self) { photoBounds = $0 }
+            .onPreferenceChange(GalleryLeadingHeight.self) { leadingContentHeight = $0 }
+            .overlay {
+                if showEmptyState && items.isEmpty && !loading && error == nil {
+                    ContentUnavailableView("No photos", systemImage: "photo", description: Text("Photos and videos will appear here."))
+                        .padding(.top, leadingContentHeight).allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .topLeading) {
-                if sort == "date", let day = badgeDay, selecting || (dayPositions[items.first?.id ?? ""] ?? -.infinity) < -12 {
+                if sort == "date", showsDateBadge, let day = badgeDay {
                     Button {
                         let ids = Set(day.items.map(\.id))
                         if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
@@ -76,24 +122,35 @@ struct GalleryView: View {
                 }
             }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if showsTitle || selecting {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 12) {
-                        PageTitle(title: selecting ? "\(selected.count) selected" : title)
-                        if selecting { Button("Done") { selecting = false; selected.removeAll() }.frame(height: 44) }
+                        PageTitle(title: selecting ? "\(controls.selectedCount) selected" : title)
+                        if selecting { Button("Done") { controls.finishSelection() }.frame(height: 44) }
                     }.frame(width: headerWidth).buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
+                }
                 }
                 ToolbarItem(placement: .primaryAction) { Menu {
                     if selecting && !selected.isEmpty { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID); Divider() }
-                    Group {
-                        Picker("Sort", selection: $sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+                    if selecting && !controls.selected.isEmpty {
+                        Button("Move selected folders and albums to Trash", systemImage: "trash", role: .destructive) { controls.confirm = true }
                         Divider()
-                        Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { order = order == "desc" ? "asc" : "desc" }
+                    }
+                    Group {
+                        Picker("Sort", selection: $controls.sort) { Label("Date", systemImage: "calendar").tag("date"); Label("Name", systemImage: "textformat.abc").tag("name"); Label("Type", systemImage: "square.stack.3d.up").tag("type") }
+                        Divider()
+                        Button(order == "desc" ? "Ascending" : "Descending", systemImage: "arrow.up.arrow.down") { controls.ascending.toggle() }
                         Button(store.listView ? "Show as grid" : "Show as list", systemImage: store.listView ? "square.grid.2x2" : "list.bullet") { store.listView.toggle() }
-                        if selecting { Button("Select loaded photos", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)) }; Button("Clear selection", systemImage: "xmark.circle") { selected = [] } }
+                        if selecting {
+                            Button(containerNodes.isEmpty ? "Select loaded photos" : "Select all items", systemImage: "checkmark.circle.fill") { selected.formUnion(items.map(\.id)); controls.selected.formUnion(containerNodes.map(\.id)) }
+                            Button("Clear selection", systemImage: "xmark.circle") { controls.clearSelection() }
+                        } else if !containerNodes.isEmpty {
+                            Button("Select items", systemImage: "checkmark.circle") { controls.clearSelection(); selecting = true }
+                        }
                     }.labelStyle(.titleAndIcon)
                     if let additionalOptions { Divider(); additionalOptions }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel(additionalOptions == nil ? "Photo options" : "Options")
+                .accessibilityLabel(additionalOptions == nil && containerNodes.isEmpty && leadingContent == nil ? "Photo options" : "Options")
                 }
             }
             .refreshable { await load(reset: true); await onRefresh?() }.task(id: identity) { await load(reset: true) }
@@ -112,7 +169,7 @@ struct GalleryView: View {
                 HStack(spacing: 12) {
                     thumbnail(item).frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
                     Text(item.title).font(.subheadline).foregroundStyle(Color(uiColor: LibraryTheme.text)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                }.padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58).contentShape(Rectangle())
+                }.padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58).contentShape(Rectangle())
             } else {
                 GeometryReader { proxy in thumbnail(item).frame(width: proxy.size.width, height: proxy.size.height).clipped() }.contentShape(Rectangle())
             }
@@ -126,7 +183,7 @@ struct GalleryView: View {
     }
 
     private func load(reset: Bool = false) async {
-        if reset { loadEpoch += 1; items = []; page = 0; hasMore = true; selected = [] }
+        if reset { loadEpoch += 1; items = []; page = 0; hasMore = true; controls.clearSelection() }
         guard !loading || reset, hasMore else { return }
         let epoch = loadEpoch; loading = true
         defer { if epoch == loadEpoch { loading = false } }
@@ -141,6 +198,14 @@ struct GalleryView: View {
             hasMore = !path.hasPrefix("/assets/search/") && (total > 0 ? items.count < total : next.count == 60)
             error = nil
         } catch { if epoch == loadEpoch && !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+}
+struct GallerySectionHeading: View {
+    let title: String
+    var body: some View {
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.muted))
+            .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("gallery-section-" + title.lowercased())
     }
 }
 private enum AssetPanel: String, Identifiable { case folder, album, share, subject, rename, details, vault; var id: String { rawValue } }
@@ -258,4 +323,14 @@ private func displayDay(_ day: String) -> String {
 private struct GalleryDayPositions: PreferenceKey {
     static var defaultValue: [String: CGFloat] { [:] }
     static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) { value.merge(nextValue(), uniquingKeysWith: { _, next in next }) }
+}
+
+private struct GalleryLeadingHeight: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct GalleryPhotoBounds: PreferenceKey {
+    static var defaultValue: CGRect? { nil }
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { if let next = nextValue() { value = next } }
 }

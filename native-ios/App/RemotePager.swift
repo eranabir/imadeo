@@ -43,42 +43,42 @@ struct ServerViewer: View {
     private var current: Item? { data.values[at] }
     private var date: Date? { current.flatMap { ISO8601DateFormatter().date(from: $0["localDateTime"].text) ?? ISO8601DateFormatter().date(from: $0["createdAt"].text) } }
     var body: some View {
-        ZStack {
-            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation(.easeInOut(duration: 0.2)) { chromeHidden.toggle() } }, onVideo: { chromeHidden = false }).frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea(.container, edges: .vertical).accessibilityIdentifier("photo-viewer-canvas")
-            VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button("Close", systemImage: "chevron.left") { dismiss() }.labelStyle(.iconOnly).viewerControl()
-                VStack(spacing: 2) {
-                    Text(date?.formatted(date: .abbreviated, time: .omitted) ?? current?.title ?? "Photo").font(.headline).lineLimit(1)
-                    Text(date?.formatted(date: .omitted, time: .shortened) ?? "\(at + 1) of \(data.total)").font(.caption).foregroundStyle(Color(uiColor: LibraryTheme.muted))
-                }.padding(.horizontal, 24).padding(.vertical, 6).viewerGlass(corner: LibraryTheme.radiusPill).frame(maxWidth: .infinity)
-                if let item = current { AssetActions(items: [item], viewer: true).labelStyle(.iconOnly).viewerControl() }
-            }.padding(.horizontal, 16).frame(height: 52).padding(.top, 8).opacity(chromeHidden ? 0 : 1).accessibilityIdentifier("photo-viewer-header")
-            Spacer(minLength: 0)
-            VStack(spacing: 12) {
-                ServerFilmstrip(data: data, selection: $at).frame(height: 44)
-                HStack(spacing: 16) {
-                    dockButton("Share original", "square.and.arrow.up") { if let item = current { store.run { sharing = ActivityFiles(files: [try await MediaExport.original(item)]) } } }.viewerControl()
-                    HStack(spacing: 0) {
-                    dockButton(current?["isFavorite"].flag == true ? "Remove from Favorites" : "Add to Favorites", current?["isFavorite"].flag == true ? "heart.fill" : "heart") { if let item = current { store.run { _ = try await store.api.json("/assets/bulk", method: "PUT", fields: ["ids": .strings([item.id]), "isFavorite": .bool(!item["isFavorite"].flag)]); store.libraryChanged() } } }
-                    dockButton("Details", "info.circle") { details = true }
-                    dockButton("Rotate", "rotate.right") { if let item = current { store.run { _ = try await store.api.json("/assets/\(item.id)", method: "PUT", fields: ["rotation": .number(Double((item["rotation"].count + 90) % 360))]); store.libraryChanged() } } }
-                    }.padding(.horizontal, 4).frame(height: 44).viewerGlass(corner: LibraryTheme.radiusPill)
-                    dockButton("Move to Trash", "trash") { trash = true }.viewerControl()
-                }.frame(maxWidth: 500).frame(height: 52).accessibilityIdentifier("photo-viewer-toolbar")
-            }.padding(.horizontal, 16).padding(.bottom, 8).opacity(chromeHidden ? 0 : 1).allowsHitTesting(!chromeHidden)
-            }.allowsHitTesting(!chromeHidden)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(uiColor: LibraryTheme.viewer).ignoresSafeArea()).preferredColorScheme(.dark).tint(Color(uiColor: LibraryTheme.text))
-            .sheet(item: $sharing, onDismiss: { if let sharing { MediaExport.clean(sharing.files) }; sharing = nil }) { ShareActivity(files: $0.files) }
+        NavigationStack {
+            GeometryReader { geometry in
+            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation { chromeHidden.toggle() } }, onVideo: { chromeHidden = false })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: LibraryTheme.viewer))
+                .accessibilityIdentifier("photo-viewer-canvas")
+                .safeAreaInset(edge: .bottom) {
+                    if !chromeHidden { ServerFilmstrip(data: data, selection: $at).frame(height: 44).padding(.horizontal, 16).padding(.vertical, 8) }
+                }
+                .navigationTitle(date?.formatted(date: .abbreviated, time: .shortened) ?? current?.title ?? "Photo")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Share original", systemImage: "square.and.arrow.up") { if let item = current { store.run { sharing = ActivityFiles(files: [try await MediaExport.original(item)]) } } }
+                    }
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Spacer()
+                        Button(current?["isFavorite"].flag == true ? "Remove from Favorites" : "Add to Favorites", systemImage: current?["isFavorite"].flag == true ? "heart.fill" : "heart") { if let item = current { store.run { _ = try await store.api.json("/assets/bulk", method: "PUT", fields: ["ids": .strings([item.id]), "isFavorite": .bool(!item["isFavorite"].flag)]); store.libraryChanged() } } }
+                        Button("Details", systemImage: "info.circle") { details = true }
+                        Button("Rotate", systemImage: "rotate.right") { if let item = current { store.run { _ = try await store.api.json("/assets/\(item.id)", method: "PUT", fields: ["rotation": .number(Double((item["rotation"].count + 90) % 360))]); store.libraryChanged() } } }
+                        Spacer()
+                        Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = true }
+                    }
+                }
+                .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
+                .ignoresSafeArea(.container, edges: geometry.size.width > geometry.size.height * 0.55 ? .bottom : [])
+            }
+        }.preferredColorScheme(.dark).tint(Color(uiColor: LibraryTheme.text))
+        .sheet(item: $sharing, onDismiss: { if let sharing { MediaExport.clean(sharing.files) }; sharing = nil }) { ShareActivity(files: $0.files) }
             .sheet(isPresented: $details) { if let item = current { NavigationStack { AssetDetails(item: item).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { details = false } } } } } }
             .confirmationDialog("Move to Trash?", isPresented: $trash) { Button("Move to Trash", role: .destructive) { if let item = current { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": .strings([item.id])]); store.libraryChanged(); dismiss() } } } } message: { Text("It can be recovered for 30 days.") }
             .onChange(of: at) { _, value in data.selected = value; if data.values[value]?["type"].text == "VIDEO" { chromeHidden = false } }
             .onChange(of: current?["type"].text) { _, type in if type == "VIDEO" { chromeHidden = false } }
             .onChange(of: store.revision) { _, _ in Task { await data.load(at, refresh: true) } }
             .onChange(of: data.total) { _, total in at = min(at, max(0, total - 1)) }
-    }
-    private func dockButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: symbol, action: action).labelStyle(.iconOnly).font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 44).buttonStyle(.plain)
     }
 }
 
@@ -146,12 +146,6 @@ struct RemoteHostPage: View {
     }.background(Color(uiColor: LibraryTheme.viewer)).task { await data.load(index) } }
 }
 
-private struct ViewerControlStyle: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26, *) { content.frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: Circle()) }
-        else { content.frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
-    }
-}
 private struct ViewerGlassStyle: ViewModifier {
     let corner: CGFloat
     @ViewBuilder func body(content: Content) -> some View {
@@ -160,7 +154,6 @@ private struct ViewerGlassStyle: ViewModifier {
     }
 }
 extension View {
-    func viewerControl() -> some View { modifier(ViewerControlStyle()) }
     func viewerGlass(corner: CGFloat) -> some View { modifier(ViewerGlassStyle(corner: corner)) }
 }
 

@@ -137,7 +137,7 @@ struct ServersView: View {
                     .contextMenu { Button("Edit", systemImage: "pencil") { editor = server }; Button("Remove", systemImage: "trash", role: .destructive) { store.run { try await store.removeServer(server) } } }
             }
             Section("Nearby servers") { ForEach(discovery.found, id: \.self) { address in Button(address) { editor = ServerProfile(name: "Imadeo", externalUrl: nil, internalUrl: address) } } }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-        }.imadeoPage().imadeoTitle("Servers").toolbar { Button("Add", systemImage: "plus") { editor = ServerProfile(name: "", externalUrl: "", internalUrl: "") } }
+        }.imadeoPage().imadeoTitle("Servers").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Add", systemImage: "plus") { editor = ServerProfile(name: "", externalUrl: "", internalUrl: "") }.imadeoAddButton() } }
         .sheet(item: $editor) { server in NavigationStack { ServerEditor(profile: server) } }
         .onAppear { discovery.start() }.onDisappear { discovery.stop() }
     }

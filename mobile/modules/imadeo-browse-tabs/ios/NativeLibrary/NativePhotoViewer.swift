@@ -6,13 +6,14 @@ import AVKit
 /** Native paging and zoom do not cross a JavaScript bridge or share gesture ownership. */
 @MainActor public final class NativePhotoViewer: UIViewController, UIPageViewControllerDataSource,
     UIPageViewControllerDelegate {
-    private let chrome = PhotoViewerChrome()
+    private let dateTitle = ViewerDateTitle()
     private var assets: [PHAsset]
     private var index: Int
     private let host: NativeLibraryHost
     private let pages = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
     private let images = PHCachingImageManager()
     private let strip = PhotoFilmstrip()
+    private var stripBottom: NSLayoutConstraint?
     private var chromeHidden = false
     private var pageTransitioning = false
     private var queuedIndex: Int?
@@ -23,10 +24,11 @@ import AVKit
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     public override func viewDidLoad() {
         super.viewDidLoad(); overrideUserInterfaceStyle = .dark; view.backgroundColor = LibraryTheme.viewer
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.titleView = dateTitle
         pages.dataSource = self; pages.delegate = self
         addChild(pages); view.addSubview(pages.view); pages.didMove(toParent: self); pages.view.translatesAutoresizingMaskIntoConstraints = false
-        chrome.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(chrome)
-        NSLayoutConstraint.activate([chrome.leadingAnchor.constraint(equalTo: view.leadingAnchor), chrome.trailingAnchor.constraint(equalTo: view.trailingAnchor), chrome.topAnchor.constraint(equalTo: view.topAnchor), chrome.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        NSLayoutConstraint.activate([
             pages.view.topAnchor.constraint(equalTo: view.topAnchor), pages.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             pages.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), pages.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)])
         pages.view.accessibilityIdentifier = "photo-viewer-canvas"
@@ -37,12 +39,21 @@ import AVKit
             return { [weak self] in self?.images.cancelImageRequest(request) }
         }
         strip.onSelect = { [weak self] at in self?.show(at, animated: false) }
-        strip.translatesAutoresizingMaskIntoConstraints = false; chrome.stripGlass.contentView.addSubview(strip)
-        NSLayoutConstraint.activate([strip.leadingAnchor.constraint(equalTo: chrome.stripGlass.contentView.leadingAnchor), strip.trailingAnchor.constraint(equalTo: chrome.stripGlass.contentView.trailingAnchor), strip.topAnchor.constraint(equalTo: chrome.stripGlass.contentView.topAnchor), strip.bottomAnchor.constraint(equalTo: chrome.stripGlass.contentView.bottomAnchor)])
-        chrome.close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        strip.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(strip)
+        stripBottom = strip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
+        NSLayoutConstraint.activate([strip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), strip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), stripBottom!, strip.heightAnchor.constraint(equalToConstant: 44)])
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.leftBarButtonItem?.accessibilityLabel = "Close"
         show(index, animated: false)
     }
-    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.setNavigationBarHidden(true, animated: false); updateActions() }
+    public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.overrideUserInterfaceStyle = .dark; navigationController?.navigationBar.prefersLargeTitles = false; navigationController?.view.tintColor = LibraryTheme.text; navigationController?.setNavigationBarHidden(false, animated: false); updateActions() }
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // A system toolbar on the side needs no reserved space beneath the filmstrip.
+        let bar = navigationController?.toolbar.bounds ?? .zero
+        let sideToolbar = bar.height > bar.width && bar.width > 0
+        stripBottom?.constant = sideToolbar ? view.safeAreaInsets.bottom - 8 : -8
+    }
     private func page(_ at: Int) -> NativeMediaPage? {
         guard assets.indices.contains(at) else { return nil }
         let page = NativeMediaPage(asset: assets[at], index: at, autoplay: host.autoplayVideos)
@@ -57,7 +68,9 @@ import AVKit
     }
     private func setChromeHidden(_ hidden: Bool) {
         chromeHidden = hidden
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) { self.chrome.alpha = hidden ? 0 : 1 }
+        strip.isHidden = hidden
+        navigationController?.setNavigationBarHidden(hidden, animated: !UIAccessibility.isReduceMotionEnabled)
+        navigationController?.setToolbarHidden(hidden, animated: !UIAccessibility.isReduceMotionEnabled)
     }
     private func show(_ at: Int, animated: Bool) {
         if pageTransitioning { queuedIndex = at; return }
@@ -70,10 +83,8 @@ import AVKit
     private func updateActions() {
         guard assets.indices.contains(index) else { return }
         let asset = assets[index]
-        title = "\(index + 1) of \(assets.count)"
-        navigationItem.prompt = PHAssetResource.assetResources(for: asset).first?.originalFilename
         let share = UIAction(title: "Share original", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
-            guard let self else { return }; NativePhotoSharing.share([asset], from: self, source: self.chrome.toolbarGlass)
+            guard let self else { return }; NativePhotoSharing.share([asset], from: self, source: self.navigationController?.toolbar ?? self.view)
         }
         let backedUp = host.uploadedIDs.contains(asset.localIdentifier)
         let backup = UIAction(title: backedUp ? "Already on \(host.serverName)" : "Back up now", image: UIImage(systemName: backedUp ? "checkmark.icloud" : "icloud.and.arrow.up")) { [weak self] _ in
@@ -93,9 +104,11 @@ import AVKit
                 if self.assets.isEmpty { self.dismiss(animated: true) } else { self.show(min(self.index, self.assets.count - 1), animated: false) }
             }
         }
-        chrome.titleLabel.text = asset.creationDate?.formatted(date: .abbreviated, time: .omitted) ?? "Photo"
-        chrome.subtitleLabel.text = asset.creationDate?.formatted(date: .omitted, time: .shortened) ?? "\(index + 1) of \(assets.count)"
-        chrome.more.menu = UIMenu(children: [share, backup, details, remove])
+        title = nil
+        dateTitle.set(date: asset.creationDate?.formatted(date: .abbreviated, time: .omitted) ?? "Photo", time: asset.creationDate?.formatted(date: .omitted, time: .shortened) ?? "\(index + 1) of \(assets.count)")
+        navigationItem.prompt = nil
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: share)
+        navigationItem.rightBarButtonItem?.accessibilityLabel = "Share original"
         let favorite = UIAction { [weak self] _ in
             PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: asset).isFavorite = !asset.isFavorite } completionHandler: { _, error in
                 Task { @MainActor in
@@ -105,13 +118,18 @@ import AVKit
                 }
             }
         }
-        chrome.setActions([
-            PhotoViewerChrome.action("square.and.arrow.up", label: "Share original", handler: share),
-            PhotoViewerChrome.action(asset.isFavorite ? "heart.fill" : "heart", label: asset.isFavorite ? "Remove from Favorites" : "Add to Favorites", handler: favorite),
-            PhotoViewerChrome.action("info.circle", label: "Details", handler: details),
-            PhotoViewerChrome.action(backedUp ? "checkmark.icloud" : "icloud.and.arrow.up", label: "Back up now", handler: backup),
-            PhotoViewerChrome.action("trash", label: "Remove from this phone", handler: remove)
-        ])
+        func item(_ symbol: String, _ label: String, _ action: UIAction) -> UIBarButtonItem {
+            let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: action)
+            item.accessibilityLabel = label; return item
+        }
+        toolbarItems = [
+            .flexibleSpace(),
+            item(asset.isFavorite ? "heart.fill" : "heart", asset.isFavorite ? "Remove from Favorites" : "Add to Favorites", favorite),
+            item("info.circle", "Details", details),
+            item(backedUp ? "checkmark.icloud" : "icloud.and.arrow.up", "Back up now", backup), .flexibleSpace(),
+            item("trash", "Remove from this phone", remove)
+        ]
+        navigationController?.setToolbarHidden(chromeHidden, animated: false)
     }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index - 1) }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index + 1) }
@@ -126,6 +144,28 @@ import AVKit
         index = current.index; if assets[index].mediaType == .video { setChromeHidden(false) }; updateActions(); strip.update(count: assets.count, selection: index)
     }
 
+}
+
+/** The original compact date/time title, hosted in the native navigation bar. */
+@MainActor private final class ViewerDateTitle: UIVisualEffectView {
+    private let dateLabel = UILabel(), timeLabel = UILabel()
+    init() {
+        super.init(effect: nil)
+        if #available(iOS 26, *) { effect = UIGlassEffect(style: .regular) }
+        else { effect = UIBlurEffect(style: .systemUltraThinMaterialDark) }
+        layer.cornerRadius = LibraryTheme.radiusPill; clipsToBounds = true
+        dateLabel.font = .preferredFont(forTextStyle: .headline); dateLabel.textColor = LibraryTheme.text
+        timeLabel.font = .preferredFont(forTextStyle: .caption1); timeLabel.textColor = LibraryTheme.muted
+        [dateLabel, timeLabel].forEach { $0.textAlignment = .center; $0.adjustsFontForContentSizeCategory = true }
+        let labels = UIStackView(arrangedSubviews: [dateLabel, timeLabel]); labels.axis = .vertical; labels.alignment = .center; labels.spacing = 2
+        contentView.addSubview(labels); labels.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([labels.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24), labels.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24), labels.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6), labels.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6)])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func layoutSubviews() { super.layoutSubviews(); layer.cornerRadius = min(bounds.height / 2, LibraryTheme.radiusPill) }
+    override var intrinsicContentSize: CGSize { CGSize(width: max(dateLabel.intrinsicContentSize.width, timeLabel.intrinsicContentSize.width) + 48, height: dateLabel.intrinsicContentSize.height + timeLabel.intrinsicContentSize.height + 14) }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+    func set(date: String, time: String) { dateLabel.text = date; timeLabel.text = time; invalidateIntrinsicContentSize() }
 }
 
 @MainActor private final class NativeMediaPage: UIViewController, UIScrollViewDelegate {
@@ -162,7 +202,6 @@ import AVKit
                     guard let self else { return }; self.spinner.stopAnimating()
                     guard let item else { self.showFailure(info); return }
                     let player = NativeInlineVideoController(player: AVPlayer(playerItem: item))
-                    player.onToggleChrome = { [weak self] in self?.onTap?() }
                     self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
                     player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()
                     if self.isActive && self.autoplay { player.player?.play() }
@@ -174,7 +213,11 @@ import AVKit
     override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); isActive = false; video?.player?.pause() }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews(); scroll.frame = view.bounds
-        video?.view.frame = view.bounds
+        var videoFrame = view.safeAreaLayoutGuide.layoutFrame
+        let bar = navigationController?.toolbar.bounds ?? .zero
+        if bar.height > bar.width && bar.width > 0 { videoFrame.size.height = view.bounds.maxY - videoFrame.minY }
+        videoFrame.size.height = max(0, videoFrame.height - 60)
+        video?.view.frame = videoFrame
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         if scroll.zoomScale == 1 {
             let canvas = view.bounds

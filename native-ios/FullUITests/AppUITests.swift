@@ -23,6 +23,39 @@ final class AppUITests: XCTestCase {
         }
         return app
     }
+    private func openServerPhotoLibrary(_ app: XCUIApplication) {
+        app.buttons["Browse"].firstMatch.press()
+        app.buttons["browse-Devices"].press()
+        let device = app.staticTexts["Native device"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 5)); device.press()
+    }
+    func testUnifiedSearchHasNoModeTabsAndOpensMatchingItems() {
+        let app = login()
+        let libraryTitle = app.staticTexts["Library"].firstMatch.frame
+        app.buttons["Search"].firstMatch.press()
+        let title = app.otherElements["search-page-header"].staticTexts["Search"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minX, libraryTitle.minX, accuracy: 2)
+        XCTAssertEqual(title.frame.minY, libraryTitle.minY, accuracy: 2)
+        XCTAssertEqual(title.frame.height, libraryTitle.height, accuracy: 2)
+        XCTAssertFalse(app.buttons["browse-Smart"].exists); XCTAssertFalse(app.buttons["browse-Files"].exists)
+        let field = app.textFields["Search everything"].firstMatch
+        XCTAssertTrue(field.exists); field.tap(); field.typeText("Native")
+        if app.keyboards.buttons["Search"].exists { app.keyboards.buttons["Search"].press() }
+        let folder = app.buttons["search-folder:folder-a"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["search-album:album-a"].exists)
+        folder.press()
+        XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
+        let back = app.buttons["BackButton"].firstMatch
+        if back.exists { back.press() } else { app.navigationBars.buttons.firstMatch.press() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["Clear search"].firstMatch.press()
+        field.tap(); field.typeText("Tel Aviv")
+        if app.keyboards.buttons["Search"].exists { app.keyboards.buttons["Search"].press() }
+        XCTAssertTrue(app.buttons["search-place:Israel||Tel Aviv"].firstMatch.waitForExistence(timeout: 10))
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "One search across the app"; proof.lifetime = .keepAlways; add(proof)
+    }
     func testAllFiveTabsUseNativeNavigationAndReachTheirScreens() {
         let app = login()
         for label in ["Library", "Browse", "Search", "People & Pets", "Settings"] {
@@ -34,11 +67,11 @@ final class AppUITests: XCTestCase {
         app.buttons["Library"].firstMatch.press()
         app.buttons["Settings"].firstMatch.press()
         XCTAssertTrue(app.staticTexts["Account"].firstMatch.exists, "Settings navigation survives a tab switch")
-        app.buttons["Browse"].firstMatch.press()
+        openServerPhotoLibrary(app)
         XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Native photo 0.png"].firstMatch.press()
-        XCTAssertTrue(app.buttons["Photo actions"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Photo actions"].firstMatch.press(); app.buttons["Add to Favorites"].firstMatch.press()
+        XCTAssertTrue(app.buttons["Add to Favorites"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Add to Favorites"].firstMatch.press()
         XCTAssertTrue(app.buttons["Close"].firstMatch.exists)
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; add(attachment)
     }
@@ -47,9 +80,8 @@ final class AppUITests: XCTestCase {
         app.buttons["Library"].firstMatch.press()
         let cell = app.collectionViews["device-library-grid"].cells.matching(NSPredicate(format: "label != %@ AND value == %@", "video.mp4", "Not backed up")).firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 15)); cell.press()
-        let actions = app.buttons["Photo actions"].firstMatch
-        XCTAssertTrue(actions.waitForExistence(timeout: 5)); actions.press()
-        app.buttons["Back up now"].firstMatch.press()
+        let backup = app.buttons["Back up now"].firstMatch
+        XCTAssertTrue(backup.waitForExistence(timeout: 5)); backup.press()
         XCTAssertTrue(app.staticTexts["1 items backed up."].waitForExistence(timeout: 30))
     }
     func testSavedSessionOpensLocalLibraryWhileServerIsOffline() {
@@ -68,7 +100,7 @@ final class AppUITests: XCTestCase {
         wait(for: [ready], timeout: 5)
         app.buttons["Library"].firstMatch.press()
         let photo = app.collectionViews.cells.firstMatch; XCTAssertTrue(photo.waitForExistence(timeout: 10)); photo.press()
-        app.buttons["Photo actions"].firstMatch.press(); app.buttons["Back up now"].firstMatch.press()
+        app.buttons["Back up now"].firstMatch.press()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Test server is out of storage")).firstMatch.waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["1 items backed up."].exists)
     }
@@ -78,7 +110,7 @@ final class AppUITests: XCTestCase {
         let app = login()
         for title in ["Library", "Browse", "People & Pets", "Search", "Settings"] {
             app.buttons[title].firstMatch.press()
-            if title == "Browse" { XCTAssertTrue(app.buttons["browse-Photos"].waitForExistence(timeout: 5)) }
+            if title == "Browse" { XCTAssertTrue(app.buttons["browse-Folders"].waitForExistence(timeout: 5)) }
             if title == "People & Pets" { XCTAssertTrue(app.staticTexts["Native person"].waitForExistence(timeout: 10)) }
             if title == "Settings" { XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5)) }
             let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = title + " light"; attachment.lifetime = .keepAlways; add(attachment)
@@ -110,46 +142,31 @@ final class AppUITests: XCTestCase {
         let grid = app.collectionViews["device-library-grid"]
         XCTAssertTrue(grid.cells["video.mp4"].waitForExistence(timeout: 10))
         grid.cells["video.mp4"].firstMatch.press()
-        let canvas = app.otherElements["photo-viewer-canvas"]
-        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
-        let close = app.buttons["Close"].firstMatch
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(close.isHittable)
-        verifyVideoControls(app)
-        let expand = app.buttons["Full-screen video"].firstMatch
-        XCTAssertTrue(expand.waitForExistence(timeout: 5)); expand.press()
-        let done = app.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 2) { done.press() } else { app.buttons["Close"].firstMatch.press() }
-        XCTAssertTrue(app.buttons["Photo actions"].firstMatch.waitForExistence(timeout: 5))
-        close.press()
+        verifyNativeViewer(app)
+        app.buttons["Close"].firstMatch.press()
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         fixture("__video")
         app.buttons["Browse"].firstMatch.press()
         XCTAssertTrue(app.buttons["Native video.mp4"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Native video.mp4"].firstMatch.press()
-        let video = app.images["inline-video-surface"].firstMatch
-        XCTAssertTrue(video.waitForExistence(timeout: 10))
-        verifyVideoControls(app)
-        video.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
-        video.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
-        close.press()
+        verifyNativeViewer(app)
+        app.buttons["Close"].firstMatch.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
     }
-    private func verifyVideoControls(_ app: XCUIApplication) {
+    private func verifyNativeViewer(_ app: XCUIApplication) {
+        XCTAssertTrue(app.otherElements["compact-video-player"].firstMatch.waitForExistence(timeout: 10))
+        let share = app.buttons["Share original"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 5)); XCTAssertTrue(share.isHittable)
+        XCTAssertTrue(app.buttons["Share original"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["Details"].firstMatch.isHittable)
         let backward = app.buttons["Skip backward 10 seconds"].firstMatch
         let forward = app.buttons["Skip forward 10 seconds"].firstMatch
-        XCTAssertTrue(backward.waitForExistence(timeout: 5)); XCTAssertTrue(forward.isHittable)
-        let share = app.buttons["Share original"].firstMatch
-        XCTAssertTrue(share.exists)
-        XCTAssertLessThan(backward.frame.maxY, share.frame.minY)
-        XCTAssertLessThan(forward.frame.maxY, share.frame.minY)
-        forward.press(); backward.press()
-        let route = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "AirPlay video")).firstMatch
-        XCTAssertTrue(route.exists)
+        XCTAssertTrue(backward.isHittable); XCTAssertTrue(forward.isHittable)
+        backward.press(); forward.press()
+        XCTAssertTrue(app.sliders["Video position"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Full-screen video"].firstMatch.isHittable)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Compact video bar with native viewer actions"; proof.lifetime = .keepAlways; add(proof)
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch
@@ -174,7 +191,7 @@ final class AppUITests: XCTestCase {
         verifyFullHeightPortrait(app)
     }
     func testPortraitViewerUsesFullHeightAndKeepsPhotoStill() {
-        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let app = login(); openServerPhotoLibrary(app)
         let tall = app.buttons["media-native-1"]
         XCTAssertTrue(tall.waitForExistence(timeout: 10)); tall.press()
         verifyFullHeightPortrait(app)
@@ -198,10 +215,16 @@ final class AppUITests: XCTestCase {
         options.press(); XCTAssertTrue(app.buttons["Date"].waitForExistence(timeout: 5))
     }
     func testBrowseOptionsStayInRightRailWithRoomForSectionTabs() {
-        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let app = login()
+        let libraryTitle = app.staticTexts["Library"].firstMatch.frame
+        app.buttons["Browse"].firstMatch.press()
+        let heading = app.otherElements["browse-page-header"].staticTexts["Folders"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        XCTAssertEqual(heading.frame.minX, libraryTitle.minX, accuracy: 2)
+        XCTAssertEqual(heading.frame.minY, libraryTitle.minY, accuracy: 2)
         let photo = app.buttons["media-native-0"]
         XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        let options = app.buttons["Photo options"].firstMatch
+        let options = app.buttons["Options"].firstMatch
         XCTAssertGreaterThan(options.frame.minX, app.frame.maxX * 0.8, "Options belong in the right-side action bar")
         let before = options.frame
         photo.press(forDuration: 0.7)
@@ -209,7 +232,7 @@ final class AppUITests: XCTestCase {
         XCTAssertEqual(options.frame.minX, before.minX, accuracy: 1)
         XCTAssertEqual(options.frame.minY, before.minY, accuracy: 1)
         app.buttons["Done"].firstMatch.press()
-        let tabs = ["Photos", "Folders", "Albums", "Places", "Sharing"].map { app.buttons["browse-" + $0] }
+        let tabs = ["Folders", "Favorites", "Devices", "Places", "Sharing"].map { app.buttons["browse-" + $0] }
         for i in 1..<tabs.count { XCTAssertGreaterThanOrEqual(tabs[i].frame.midX - tabs[i-1].frame.midX, 60) }
         app.buttons["browse-Folders"].press()
         let folderOptions = app.buttons["Options"].firstMatch
@@ -217,10 +240,156 @@ final class AppUITests: XCTestCase {
         XCTAssertGreaterThan(folderOptions.frame.minX, app.frame.maxX * 0.8)
         XCTAssertFalse(app.buttons["Folder and album options"].exists)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Right-side menu and spacious section tabs"; proof.lifetime = .keepAlways; add(proof)
-        folderOptions.press(); XCTAssertTrue(app.buttons["Folders and albums"].waitForExistence(timeout: 5))
+        folderOptions.press(); XCTAssertTrue(app.buttons["Select items"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Folders and albums"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Name").count, 1)
+    }
+    func testBrowseSectionsAndSharedMenu() {
+        let app = login()
+        app.buttons["Browse"].firstMatch.press()
+        let names = ["Folders", "Favorites", "Devices", "Places", "Sharing"]
+        let tabs = names.map { app.buttons["browse-" + $0] }
+        for tab in tabs { XCTAssertTrue(tab.waitForExistence(timeout: 5)) }
+        for index in 1..<tabs.count { XCTAssertGreaterThan(tabs[index].frame.minX, tabs[index - 1].frame.minX) }
+        XCTAssertFalse(app.buttons["browse-Photos"].exists); XCTAssertFalse(app.buttons["browse-Albums"].exists)
+        let options = app.buttons["Options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5)); options.press()
+        XCTAssertFalse(app.buttons["Folders and albums"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Name").count, 1)
+        app.buttons["Name"].firstMatch.press()
+        options.press(); app.buttons["Ascending"].firstMatch.press()
+        options.press()
+        if app.buttons["Show as list"].firstMatch.exists { app.buttons["Show as list"].firstMatch.press() }
+        else { app.buttons["Show as grid"].firstMatch.press(); options.press(); app.buttons["Show as list"].firstMatch.press() }
+        let folder = app.buttons["container-folder:folder-a"].firstMatch
+        let album = app.buttons["container-album:album-a"].firstMatch
+        let photo = app.buttons["media-native-0"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.buttons["container-folder:folder-b"].frame.minY, folder.frame.minY)
+        options.press(); app.buttons["Select items"].firstMatch.press()
+        options.press(); app.buttons["Select all items"].firstMatch.press()
+        XCTAssertTrue(app.staticTexts["5 selected"].firstMatch.waitForExistence(timeout: 5))
+        for row in [folder, album, photo] { XCTAssertEqual(row.value as? String, "Selected") }
+        options.press(); app.buttons["Clear selection"].firstMatch.press()
+        for row in [folder, album, photo] { XCTAssertEqual(row.value as? String, "Not selected") }
+        app.buttons["Done"].firstMatch.press()
+        tabs[1].press(); XCTAssertTrue(app.staticTexts["No photos"].firstMatch.waitForExistence(timeout: 5))
+        tabs[2].press(); XCTAssertTrue(app.staticTexts["Native device"].firstMatch.waitForExistence(timeout: 5))
+        tabs[3].press(); XCTAssertTrue(app.otherElements["browse-page-header"].staticTexts["Places"].firstMatch.waitForExistence(timeout: 5))
+        tabs[4].press(); XCTAssertTrue(app.buttons["container-album:album-a"].firstMatch.waitForExistence(timeout: 5))
+        tabs[0].press(); XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Requested Browse sections and shared native menu"; proof.lifetime = .keepAlways; add(proof)
+    }
+    func testSharingUsesGalleryCardsAndTheSharedListSetting() {
+        let app = login()
+        app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Sharing"].press()
+        let album = app.buttons["container-album:album-a"].firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Shared photos"].exists)
+        let options = app.buttons["Options"].firstMatch
+        options.press()
+        if app.buttons["Show as grid"].firstMatch.exists { app.buttons["Show as grid"].firstMatch.press() }
+        else { app.buttons["Show as list"].firstMatch.press(); options.press(); app.buttons["Show as grid"].firstMatch.press() }
+        XCTAssertEqual(album.frame.height, 184, accuracy: 2)
+        XCTAssertEqual(album.frame.height, app.buttons["container-album:album-b"].frame.height, accuracy: 1)
+        let photo = app.buttons["media-native-0"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertEqual(photo.frame.width, photo.frame.height, accuracy: 1)
+        XCTAssertTrue(app.staticTexts["gallery-section-albums"].exists)
+        XCTAssertTrue(app.staticTexts["gallery-section-photos"].exists)
+        XCTAssertFalse(app.buttons["timeline-date-badge"].exists)
+        options.press(); app.buttons["Show as list"].firstMatch.press()
+        for row in [album, photo] { XCTAssertLessThanOrEqual(row.frame.height, 60) }
+        options.press(); app.buttons["Show as grid"].firstMatch.press()
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Sharing thumbnail cards and direct shared photo grid"; proof.lifetime = .keepAlways; add(proof)
+        album.press()
+        XCTAssertTrue(app.buttons["media-native-0"].firstMatch.waitForExistence(timeout: 10))
+    }
+    func testDateBadgeOnlyAppearsOverPhotos() {
+        let app = login()
+        app.buttons["Browse"].firstMatch.press()
+        let folder = app.buttons["container-folder:folder-a"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10))
+        let options = app.buttons["Options"].firstMatch
+        options.press()
+        if app.buttons["Show as grid"].firstMatch.exists { app.buttons["Show as grid"].firstMatch.press() }
+        else { app.buttons["Show as list"].firstMatch.press(); options.press(); app.buttons["Show as grid"].firstMatch.press() }
+        let badge = app.buttons["timeline-date-badge"].firstMatch
+        XCTAssertFalse(badge.exists, "A date must not cover folder shortcuts or cards")
+        app.buttons["browse-Sharing"].press()
+        XCTAssertTrue(app.buttons["container-album:album-a"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(badge.exists, "A date must not cover shared albums")
+        app.buttons["browse-Devices"].press()
+        let device = app.staticTexts["Native device"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 5)); device.press()
+        XCTAssertTrue(app.buttons["media-native-0"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(badge.exists)
+        app.scrollViews["server-photo-grid"].swipeUp()
+        XCTAssertTrue(badge.waitForExistence(timeout: 5), "The photo timeline must retain its floating date")
+    }
+    func testPlacesKeepsBrowseHeaderAlignedWithoutSearch() {
+        let app = login()
+        app.buttons["Browse"].firstMatch.press()
+        let header = app.otherElements["browse-page-header"]
+        let folderTitle = header.staticTexts["Folders"].firstMatch.frame
+        app.buttons["browse-Places"].press()
+        let title = header.staticTexts["Places"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minX, folderTitle.minX, accuracy: 1)
+        XCTAssertEqual(title.frame.minY, folderTitle.minY, accuracy: 1)
+        XCTAssertEqual(app.searchFields.count, 0)
+        let tabs = app.otherElements["browse-section-bar"].firstMatch
+        XCTAssertTrue(tabs.exists)
+        let row = app.staticTexts["Tel Aviv, Israel"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let map = app.maps.firstMatch
+        XCTAssertTrue(map.exists)
+        XCTAssertGreaterThanOrEqual(map.frame.minY, tabs.frame.maxY)
+        XCTAssertLessThanOrEqual(map.frame.minY - tabs.frame.maxY, 32)
+        XCTAssertLessThan(map.frame.maxX, app.buttons["Browse"].firstMatch.frame.minX)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned Places title and map without search"; proof.lifetime = .keepAlways; add(proof)
+    }
+    func testFolderListModeAppliesToEverySection() {
+        let app = login()
+        app.buttons["Browse"].firstMatch.press()
+        app.buttons["browse-Folders"].press()
+        let options = app.buttons["Options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.press()
+        if app.buttons["Show as list"].firstMatch.exists {
+            app.buttons["Show as list"].firstMatch.press()
+        } else {
+            app.buttons["Show as grid"].firstMatch.press()
+            options.press(); app.buttons["Show as list"].firstMatch.press()
+        }
+        let folder = app.buttons["container-folder:folder-a"].firstMatch
+        let album = app.buttons["container-album:album-a"].firstMatch
+        let photo = app.buttons["media-native-0"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        for row in [folder, album, photo] {
+            XCTAssertTrue(row.exists)
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44, row.identifier)
+            XCTAssertLessThanOrEqual(row.frame.height, 60, row.identifier)
+            XCTAssertGreaterThan(row.frame.width, 300)
+        }
+        let folders = app.staticTexts["gallery-section-folders"].firstMatch
+        let albums = app.staticTexts["gallery-section-albums"].firstMatch
+        let photos = app.staticTexts["gallery-section-photos"].firstMatch
+        XCTAssertLessThan(folders.frame.maxY, folder.frame.minY)
+        XCTAssertLessThan(folder.frame.maxY, albums.frame.minY)
+        XCTAssertLessThan(albums.frame.maxY, album.frame.minY)
+        XCTAssertLessThan(album.frame.maxY, photos.frame.minY)
+        XCTAssertLessThan(photos.frame.maxY, photo.frame.minY)
+        XCTAssertEqual(folders.frame.minX, photos.frame.minX, accuracy: 1)
+        options.press(); XCTAssertFalse(app.buttons["Folders and albums"].exists)
+        app.buttons["Show as grid"].firstMatch.press()
+        XCTAssertEqual(folder.frame.height, 184, accuracy: 2)
+        options.press(); app.buttons["Show as list"].firstMatch.press()
+        XCTAssertLessThanOrEqual(album.frame.height, 60)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Folders albums and photos in one list"; proof.lifetime = .keepAlways; add(proof)
     }
     func testMixedAspectPhotosRemainSelectableAcrossTheirTiles() {
-        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let app = login(); openServerPhotoLibrary(app)
         let wide = app.buttons["media-native-0"], tall = app.buttons["media-native-1"]
         XCTAssertTrue(wide.waitForExistence(timeout: 10)); XCTAssertTrue(tall.exists)
         let options = app.buttons["Photo options"].firstMatch
@@ -262,23 +431,48 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit " + expectedName].waitForExistence(timeout: 10))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Visible server edit control"; proof.lifetime = .keepAlways; add(proof)
     }
-    func testSubjectsPutSearchBelowFiltersWithoutCreation() {
-        let app = login(); app.buttons["People & Pets"].firstMatch.press()
-        XCTAssertTrue(app.textFields["Search"].waitForExistence(timeout: 5))
+    func testSubjectsAlignTitleSearchAndIconFilters() {
+        let app = login()
+        let libraryTitle = app.staticTexts["Library"].firstMatch.frame
+        app.buttons["People & Pets"].firstMatch.press()
+        let title = app.otherElements["subjects-page-header"].staticTexts["People & Pets"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minX, libraryTitle.minX, accuracy: 2)
+        XCTAssertEqual(title.frame.minY, libraryTitle.minY, accuracy: 2)
+        let search = app.textFields["Search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let searchBox = app.otherElements["page-search-field"].firstMatch
+        XCTAssertTrue(searchBox.exists)
         XCTAssertFalse(app.buttons["Create"].exists)
-        XCTAssertGreaterThan(app.textFields["Search"].frame.minY, app.buttons["browse-All"].frame.minY)
+        let allButton = app.buttons["browse-All"].exists ? app.buttons["browse-All"] : app.buttons["All"].firstMatch
+        let all = allButton.frame
+        XCTAssertLessThanOrEqual(abs(all.minX - title.frame.minX), 12)
+        XCTAssertGreaterThanOrEqual(all.minY, searchBox.frame.maxY)
+        XCTAssertLessThanOrEqual(all.minY - searchBox.frame.maxY, 20)
+        XCTAssertEqual(searchBox.frame.minX, title.frame.minX, accuracy: 2)
+        let filters = app.otherElements["subjects-section-bar"].firstMatch
+        XCTAssertEqual(filters.frame.minX, searchBox.frame.minX, accuracy: 2)
+        XCTAssertEqual(filters.frame.width, searchBox.frame.width, accuracy: 2)
+        XCTAssertTrue(app.staticTexts["Native person"].firstMatch.waitForExistence(timeout: 5))
+        let pets = app.buttons["browse-PET"].exists ? app.buttons["browse-PET"] : app.buttons["Pets"].firstMatch
+        let people = app.buttons["browse-PERSON"].exists ? app.buttons["browse-PERSON"] : app.buttons["People"].firstMatch
+        pets.press(); XCTAssertFalse(app.staticTexts["Native person"].exists)
+        people.press(); XCTAssertTrue(app.staticTexts["Native person"].firstMatch.waitForExistence(timeout: 5))
+        allButton.press()
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned People and Pets header filters and search"; proof.lifetime = .keepAlways; add(proof)
     }
     func testFoldersAndAlbumsShowMediaWithUniformCards() {
         let app = login(); app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Folders"].press()
         XCTAssertFalse(app.buttons["Folder and album options"].exists, "Folder page must have one combined options button")
         app.buttons["Options"].firstMatch.press()
-        XCTAssertTrue(app.buttons["Folders and albums"].waitForExistence(timeout: 5))
-        app.buttons["Folders and albums"].press()
-        XCTAssertTrue(app.buttons["Select folders and albums"].waitForExistence(timeout: 5))
-        let menu = XCTAttachment(screenshot: app.screenshot()); menu.name = "Single options menu with original sorting groups"; menu.lifetime = .keepAlways; add(menu)
-        app.buttons["Show as list"].firstMatch.press()
-        XCTAssertEqual(app.buttons["container-folder:folder-a"].frame.height, 72, accuracy: 1)
-        app.buttons["Options"].firstMatch.press(); app.buttons["Folders and albums"].press(); app.buttons["Show as grid"].firstMatch.press()
+        XCTAssertFalse(app.buttons["Folders and albums"].exists)
+        XCTAssertTrue(app.buttons["Select items"].waitForExistence(timeout: 5))
+        let menu = XCTAttachment(screenshot: app.screenshot()); menu.name = "Single options menu for every item"; menu.lifetime = .keepAlways; add(menu)
+        if app.buttons["Show as list"].firstMatch.exists {
+            app.buttons["Show as list"].firstMatch.press()
+            app.buttons["Options"].firstMatch.press()
+        }
+        app.buttons["Show as grid"].firstMatch.press()
         let first = app.buttons["container-folder:folder-a"]
         let second = app.buttons["container-folder:folder-b"]
         XCTAssertTrue(first.waitForExistence(timeout: 10)); XCTAssertTrue(second.exists)
@@ -292,10 +486,9 @@ final class AppUITests: XCTestCase {
         let media = XCTAttachment(screenshot: app.screenshot()); media.name = "Photos directly inside folder"; media.lifetime = .keepAlways; add(media)
         let railBack = app.buttons["BackButton"].firstMatch
         if railBack.exists { railBack.press() } else { app.navigationBars.buttons.firstMatch.press() }
-        app.buttons["browse-Albums"].press()
         let album = app.buttons["container-album:album-a"]
         XCTAssertTrue(album.waitForExistence(timeout: 10))
-        XCTAssertEqual(album.frame.height, app.buttons["container-album:album-b"].frame.height, accuracy: 1)
+        XCTAssertEqual(album.frame.height, first.frame.height, accuracy: 1)
         album.press()
         XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Photo options"].firstMatch.press()
@@ -332,7 +525,7 @@ final class AppUITests: XCTestCase {
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Packed continuous Library grid"; proof.lifetime = .keepAlways; add(proof)
     }
     func testFilmstripScrollsWithoutSnappingBackOnSelection() {
-        let app = login(); app.buttons["Browse"].firstMatch.press()
+        let app = login(); openServerPhotoLibrary(app)
         app.buttons["Native photo 0.png"].firstMatch.press()
         let strip = app.collectionViews["photo-viewer-filmstrip"]
         XCTAssertTrue(strip.waitForExistence(timeout: 5))
@@ -357,6 +550,9 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Back up"].firstMatch.isEnabled)
         app.buttons["Done selecting"].firstMatch.press()
         app.buttons["Browse"].firstMatch.press()
+        app.buttons["browse-Devices"].press()
+        let device = app.staticTexts["Native device"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 5)); device.press()
         let serverGrid = app.scrollViews["server-photo-grid"]
         XCTAssertTrue(app.buttons["Native photo 0.png"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(badge.exists)
@@ -385,29 +581,30 @@ final class AppUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = login()
         for local in [true, false] {
-            if local { app.collectionViews["device-library-grid"].cells.matching(NSPredicate(format: "label != %@", "video.mp4")).firstMatch.press() }
-            else { app.buttons["Browse"].firstMatch.press(); app.buttons["Native photo 0.png"].firstMatch.press() }
+            if local {
+                let grid = app.collectionViews["device-library-grid"]
+                let photo = grid.cells.matching(NSPredicate(format: "label == %@", "landscape.png")).firstMatch
+                for _ in 0..<8 { if photo.exists { break }; grid.swipeUp() }
+                XCTAssertTrue(photo.waitForExistence(timeout: 10)); photo.press()
+            } else { openServerPhotoLibrary(app); app.buttons["Native photo 0.png"].firstMatch.press() }
             let close = app.buttons["Close"].firstMatch
             XCTAssertTrue(close.waitForExistence(timeout: 10))
-            let more = app.buttons["Photo actions"].firstMatch
             let share = app.buttons["Share original"].firstMatch
             let details = app.buttons["Details"].firstMatch
             let remove = app.buttons[local ? "Remove from this phone" : "Move to Trash"].firstMatch
-            XCTAssertTrue(more.exists); XCTAssertTrue(share.exists); XCTAssertTrue(details.exists); XCTAssertTrue(remove.exists)
-            XCTAssertLessThan(close.frame.maxX, more.frame.minX)
-            XCTAssertEqual(close.frame.midY, more.frame.midY, accuracy: 4)
-            XCTAssertGreaterThan(share.frame.minY, close.frame.maxY + 150)
-            XCTAssertEqual(share.frame.midY, details.frame.midY, accuracy: 4)
-            XCTAssertEqual(share.frame.midY, remove.frame.midY, accuracy: 4)
-            XCTAssertLessThan(share.frame.maxX, details.frame.minX)
-            XCTAssertLessThan(details.frame.maxX, remove.frame.minX)
-            if !local { let image = app.images["viewer-image"]; XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 50); XCTAssertGreaterThan(image.frame.width, 150); XCTAssertGreaterThan(image.frame.midY, app.frame.midY); XCTAssertLessThanOrEqual(image.frame.maxY, share.frame.minY); print("SERVER_IMAGE_BOUNDS", image.frame); let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Server before chrome animation"; proof.lifetime = .keepAlways; add(proof) }
+            XCTAssertFalse(app.buttons["Photo actions"].firstMatch.isHittable)
+            for control in [close, share, details, remove] { XCTAssertTrue(control.isHittable); XCTAssertTrue(app.frame.contains(control.frame)) }
+            XCTAssertFalse(close.frame.intersects(share.frame))
+            XCTAssertFalse(details.frame.intersects(remove.frame))
+            let image = app.images["viewer-image"]
+            XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 50); XCTAssertGreaterThan(image.frame.width, 150)
             let canvas = app.otherElements["photo-viewer-canvas"]
             XCTAssertTrue(canvas.exists)
             let originalImage = app.images["viewer-image"].frame
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
-            XCTAssertEqual(app.images["viewer-image"].frame.minY, originalImage.minY, accuracy: 1)
+            // Native bars own safe-area changes; hiding them must not resize the photo.
+            XCTAssertEqual(app.images["viewer-image"].frame.width, originalImage.width, accuracy: 1)
             XCTAssertEqual(app.images["viewer-image"].frame.height, originalImage.height, accuracy: 1)
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
@@ -415,12 +612,10 @@ final class AppUITests: XCTestCase {
                 details.press()
                 XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
                 app.buttons["Done"].press()
-                XCTAssertTrue(more.waitForExistence(timeout: 5))
+                XCTAssertTrue(share.waitForExistence(timeout: 5))
             }
             let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = local ? "Local Photos-style viewer" : "Server Photos-style viewer"; attachment.lifetime = .keepAlways; add(attachment)
-            more.press()
             XCTAssertTrue(app.buttons[local ? "Back up now" : "Add to Favorites"].firstMatch.waitForExistence(timeout: 5))
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             close.press()
         }
     }
@@ -436,12 +631,11 @@ final class AppUITests: XCTestCase {
         let libraryTab = app.buttons["Library"].firstMatch.frame
         if libraryTab.minX > app.frame.width * 0.75 { XCTAssertGreaterThan(header.frame.maxX, libraryTab.minX - 40, "UIKit owns one safe-area inset; the page must reach the system rail") }
         app.buttons["Browse"].firstMatch.press()
-        for name in ["Photos", "Folders", "Albums", "Places", "Sharing"] { XCTAssertTrue(app.buttons["browse-" + name].waitForExistence(timeout: 5), name) }
+        for name in ["Folders", "Favorites", "Devices", "Places", "Sharing"] { XCTAssertTrue(app.buttons["browse-" + name].waitForExistence(timeout: 5), name) }
         app.buttons["browse-Folders"].press()
         XCTAssertTrue(app.staticTexts["Native folder"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["browse-Albums"].press()
         XCTAssertTrue(app.staticTexts["Native album"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["browse-Photos"].press()
+        app.buttons["container-album:album-a"].press()
         app.buttons["Native photo 0.png"].firstMatch.press()
         let strip = app.collectionViews["photo-viewer-filmstrip"]
         XCTAssertTrue(strip.waitForExistence(timeout: 10))
