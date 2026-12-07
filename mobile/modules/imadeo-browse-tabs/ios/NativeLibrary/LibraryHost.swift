@@ -76,7 +76,8 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         caption.text = name
         indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? "play.circle.fill" : "")
         indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp && !selecting ? 14 : 18)
-        indicator.tintColor = backedUp && !selecting ? LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) : LibraryTheme.primary
+        let showsVideoIcon = asset.mediaType == .video && !selected && !selecting && !backedUp
+        indicator.tintColor = (backedUp && !selecting) || showsVideoIcon ? LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) : LibraryTheme.primary
         spinner.stopAnimating()
         indicator.isHidden = false
         accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"
