@@ -548,7 +548,8 @@ private struct ContainerCover: View {
 private struct FolderShortcuts: View {
     var body: some View { HStack(spacing: 12) {
         shortcut("Archived", symbol: "archivebox") { GalleryView(title: "Archived", path: "/assets?visibility=ARCHIVE") }.frame(maxWidth: 140)
-        Spacer()
+        shortcut("Locked Folder", symbol: "lock") { LockedView() }.frame(maxWidth: 140)
+        Spacer(minLength: 0)
     }.padding(.horizontal, 16).padding(.vertical, 8) }
 }
 private func shortcut<Destination: View>(_ title: String, symbol: String, @ViewBuilder destination: () -> Destination) -> some View {

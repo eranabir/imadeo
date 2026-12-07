@@ -63,9 +63,9 @@ struct RootView: View {
         TabView(selection: $store.selectedTab) {
             NativeDeviceLibrary(store: store).ignoresSafeArea(.container).background(Color(uiColor: LibraryTheme.bg).ignoresSafeArea()).tabItem { Label("Library", systemImage: "iphone") }.tag(0)
             NavigationStack { SearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
-            NavigationStack { BrowseView() }.tabItem { Label("Browse", systemImage: "photo.stack") }.tag(1)
+            NavigationStack { BrowseView() }.id(store.vaultRevision).tabItem { Label("Browse", systemImage: "photo.stack") }.tag(1)
             NavigationStack { SubjectsView() }.tabItem { Label("People & Pets", systemImage: "person.2") }.tag(3)
-            NavigationStack { SettingsView() }.id(store.vaultRevision).tabItem { Label("Settings", systemImage: "gearshape") }.tag(4)
+            NavigationStack { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(4)
         }.accessibilityIdentifier("app-navigation")
     }
 }
@@ -213,7 +213,6 @@ struct SettingsView: View {
             }
             SettingsCard(title: "Privacy") {
                 SettingsToggle(title: "Face ID / Touch ID", symbol: "faceid", value: Binding(get: { store.biometricLogin }, set: { value in store.run { try await store.setBiometrics(value) } }))
-                SettingsNavigation(title: "Locked", symbol: "lock") { LockedView() }
                 Link(destination: URL(string: "https://imadeo.app/privacy.html")!) { SettingsLabel(title: "Privacy policy", symbol: "hand.raised") }.frame(minHeight: 44)
             }
             SettingsCard(title: "Servers & support") {

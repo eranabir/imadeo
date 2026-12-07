@@ -527,6 +527,20 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned People and Pets header filters and search"; proof.lifetime = .keepAlways; add(proof)
     }
+    func testLockedFolderShortcutOpensVaultOutsideSettings() {
+        let app = login()
+        app.buttons["Settings"].firstMatch.press()
+        XCTAssertFalse(app.buttons["Locked"].exists)
+        app.buttons["Browse"].firstMatch.press()
+        app.buttons["browse-Folders"].press()
+        let locked = app.buttons["Locked Folder"]
+        XCTAssertTrue(locked.waitForExistence(timeout: 5))
+        XCTAssertEqual(locked.frame.minY, app.buttons["Archived"].frame.minY, accuracy: 1)
+        let proof = XCTAttachment(screenshot: app.screenshot())
+        proof.name = "Locked Folder beside Archived"; proof.lifetime = .keepAlways; add(proof)
+        locked.press()
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+    }
     func testFoldersAndAlbumsShowMediaWithUniformCards() {
         let app = login(); app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Folders"].press()
         XCTAssertFalse(app.buttons["Folder and album options"].exists, "Folder page must have one combined options button")
