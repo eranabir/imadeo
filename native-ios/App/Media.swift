@@ -75,23 +75,6 @@ enum MediaExport {
     static func clean(_ files: [URL]) { for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
 }
 /** Layout follows the pager's final bounds, including rotation and hiding viewer chrome. */
-final class PhotoZoomScrollView: UIScrollView {
-    let photo = UIImageView()
-    override init(frame: CGRect) { super.init(frame: frame); photo.contentMode = .scaleAspectFit; addSubview(photo); photo.isAccessibilityElement = true; photo.accessibilityLabel = "Photo"; photo.accessibilityIdentifier = "viewer-image" }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if zoomScale == 1 {
-            let canvas = bounds
-            if let size = photo.image?.size, size.width > 0, size.height > 0 {
-                let scale = min(canvas.width / size.width, canvas.height / size.height)
-                let fitted = CGSize(width: size.width * scale, height: size.height * scale)
-                photo.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.midY - fitted.height / 2, width: fitted.width, height: fitted.height)
-            } else { photo.frame = canvas }
-            contentSize = bounds.size
-        }
-    }
-}
 struct ZoomImage: UIViewRepresentable {
     let image: UIImage
     var onTap: (() -> Void)?
@@ -151,7 +134,7 @@ struct RemoteMediaPage: View {
     @State private var retry = 0
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
-        if let player = playback.player { InlineVideo(player: player, onTap: onTap) }
+        if let player = playback.player { InlineVideo(player: player, onTap: onTap).padding(.bottom, NativeMediaViewerStyle.videoBottomInset) }
         else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }

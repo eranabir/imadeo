@@ -168,6 +168,8 @@ final class AppUITests: XCTestCase {
         for action in ["Move to album", "Copy to album"] {
             openActions(); app.buttons[action].press()
             XCTAssertTrue(app.buttons["Native album"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.otherElements["settings-card-Albums"].exists)
+            let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = action + " themed destination picker"; sheet.lifetime = .keepAlways; add(sheet)
             app.buttons["Native album"].press(); app.buttons["Choose"].press()
             XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
         }
@@ -727,6 +729,9 @@ final class AppUITests: XCTestCase {
     func testPhotosStyleLocalAndServerViewer() {
         XCUIDevice.shared.orientation = .portrait
         let app = login()
+        var localDateFrame: CGRect?
+        var localCanvasFrame: CGRect?
+        var localShareFrame: CGRect?
         for local in [true, false] {
             if local {
                 let grid = app.collectionViews["device-library-grid"]
@@ -747,6 +752,17 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(image.waitForExistence(timeout: 10)); XCTAssertGreaterThan(image.frame.height, 50); XCTAssertGreaterThan(image.frame.width, 150)
             let canvas = app.otherElements["photo-viewer-canvas"]
             XCTAssertTrue(canvas.exists)
+            let dateTitle = app.otherElements["viewer-date-title"].firstMatch
+            XCTAssertTrue(dateTitle.waitForExistence(timeout: 5))
+            if local { localDateFrame = dateTitle.frame; localCanvasFrame = canvas.frame; localShareFrame = share.frame }
+            else {
+                XCTAssertEqual(dateTitle.frame.midX, localDateFrame!.midX, accuracy: 2)
+                XCTAssertEqual(dateTitle.frame.midY, localDateFrame!.midY, accuracy: 2)
+                XCTAssertEqual(dateTitle.frame.height, localDateFrame!.height, accuracy: 2)
+                XCTAssertEqual(canvas.frame.width, localCanvasFrame!.width, accuracy: 2)
+                XCTAssertEqual(canvas.frame.height, localCanvasFrame!.height, accuracy: 2)
+                XCTAssertEqual(share.frame, localShareFrame!)
+            }
             let originalImage = app.images["viewer-image"].frame
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 3), .completed)
@@ -755,7 +771,11 @@ final class AppUITests: XCTestCase {
             XCTAssertEqual(app.images["viewer-image"].frame.height, originalImage.height, accuracy: 1)
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 3), .completed)
-            if !local {
+            if local {
+                details.press()
+                XCTAssertTrue(app.alerts.firstMatch.buttons["OK"].waitForExistence(timeout: 5))
+                app.alerts.firstMatch.buttons["OK"].press()
+            } else {
                 details.press()
                 XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
                 app.buttons["Done"].press()

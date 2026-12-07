@@ -1,0 +1,83 @@
+#if canImport(UIKit)
+import UIKit
+
+/** One native shell for device and server media, independent of its data source. */
+@MainActor enum NativeMediaViewerStyle {
+    static let videoSymbol = "play.circle.fill"
+    static let mediaBadgePointSize: CGFloat = 18
+    static var mediaBadgeTint: UIColor { LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) }
+    static let filmstripHeight: CGFloat = 44
+    static let videoBottomInset: CGFloat = 60
+    static func installCanvas(_ child: UIViewController, in parent: UIViewController) {
+        parent.addChild(child); parent.view.addSubview(child.view); child.didMove(toParent: parent)
+        child.view.translatesAutoresizingMaskIntoConstraints = false
+        child.view.accessibilityIdentifier = "photo-viewer-canvas"
+        NSLayoutConstraint.activate([
+            child.view.topAnchor.constraint(equalTo: parent.view.topAnchor), child.view.bottomAnchor.constraint(equalTo: parent.view.bottomAnchor),
+            child.view.leadingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.leadingAnchor), child.view.trailingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.trailingAnchor)
+        ])
+    }
+    static func installFilmstrip(_ strip: PhotoFilmstrip, in parent: UIViewController) -> NSLayoutConstraint {
+        strip.translatesAutoresizingMaskIntoConstraints = false; parent.view.addSubview(strip)
+        let bottom = strip.bottomAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
+        NSLayoutConstraint.activate([strip.leadingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.leadingAnchor, constant: 16), strip.trailingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.trailingAnchor, constant: -16), bottom, strip.heightAnchor.constraint(equalToConstant: filmstripHeight)])
+        return bottom
+    }
+    static func layoutFilmstrip(_ bottom: NSLayoutConstraint?, in parent: UIViewController) {
+        let bar = parent.navigationController?.toolbar.bounds ?? .zero
+        let constant = bar.height > bar.width && bar.width > 0 ? parent.view.safeAreaInsets.bottom - 8 : -8
+        if bottom?.constant != constant { bottom?.constant = constant }
+    }
+    static func item(_ symbol: String, _ label: String, _ action: UIAction) -> UIBarButtonItem {
+        let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: action)
+        item.accessibilityLabel = label; return item
+    }
+    static func toolbar(favorite: UIAction, isFavorite: Bool, details: UIAction, utility: UIBarButtonItem, remove: UIAction, removeLabel: String) -> [UIBarButtonItem] {
+        [.flexibleSpace(), item(isFavorite ? "heart.fill" : "heart", isFavorite ? "Remove from Favorites" : "Add to Favorites", favorite), item("info.circle", "Details", details), utility, .flexibleSpace(), item("trash", removeLabel, remove)]
+    }
+}
+
+@MainActor final class ViewerDateTitle: UIVisualEffectView {
+    private let dateLabel = UILabel(), timeLabel = UILabel()
+    init() {
+        super.init(effect: nil)
+        overrideUserInterfaceStyle = .dark
+        accessibilityIdentifier = "viewer-date-title"
+        if #available(iOS 26, *) { effect = UIGlassEffect(style: .regular) }
+        else { effect = UIBlurEffect(style: .systemUltraThinMaterialDark) }
+        layer.cornerRadius = LibraryTheme.radiusPill; clipsToBounds = true
+        dateLabel.font = .preferredFont(forTextStyle: .headline); dateLabel.textColor = LibraryTheme.text
+        timeLabel.font = .preferredFont(forTextStyle: .caption1); timeLabel.textColor = LibraryTheme.muted
+        [dateLabel, timeLabel].forEach { $0.textAlignment = .center; $0.adjustsFontForContentSizeCategory = true }
+        let labels = UIStackView(arrangedSubviews: [dateLabel, timeLabel]); labels.axis = .vertical; labels.alignment = .center; labels.spacing = 2
+        contentView.addSubview(labels); labels.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([labels.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24), labels.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24), labels.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6), labels.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6)])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func layoutSubviews() { super.layoutSubviews(); layer.cornerRadius = min(bounds.height / 2, LibraryTheme.radiusPill) }
+    override var intrinsicContentSize: CGSize { CGSize(width: max(dateLabel.intrinsicContentSize.width, timeLabel.intrinsicContentSize.width) + 48, height: dateLabel.intrinsicContentSize.height + timeLabel.intrinsicContentSize.height + 14) }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+    func set(date: String, time: String) {
+        guard dateLabel.text != date || timeLabel.text != time else { return }
+        dateLabel.text = date; timeLabel.text = time; invalidateIntrinsicContentSize()
+    }
+}
+
+@MainActor final class PhotoZoomScrollView: UIScrollView {
+    let photo = UIImageView()
+    override init(frame: CGRect) { super.init(frame: frame); photo.contentMode = .scaleAspectFit; addSubview(photo); photo.isAccessibilityElement = true; photo.accessibilityLabel = "Photo"; photo.accessibilityIdentifier = "viewer-image" }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if zoomScale == 1 {
+            let canvas = bounds
+            if let size = photo.image?.size, size.width > 0, size.height > 0 {
+                let scale = min(canvas.width / size.width, canvas.height / size.height)
+                let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+                photo.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.midY - fitted.height / 2, width: fitted.width, height: fitted.height)
+            } else { photo.frame = canvas }
+            contentSize = bounds.size
+        }
+    }
+}
+#endif

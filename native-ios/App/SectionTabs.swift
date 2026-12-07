@@ -130,6 +130,7 @@ struct PageSearchField: View {
     @FocusState private var focused: Bool
     var prompt = "Search"
     var verticalPadding: CGFloat = 8
+    var horizontalPadding: CGFloat = 16
     private func dismissKeyboard() {
         focused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -143,7 +144,7 @@ struct PageSearchField: View {
     }.padding(12).background(Color(uiColor: LibraryTheme.pressed)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { dismissKeyboard() } } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("page-search-field")
-        .padding(.horizontal, 16).padding(.vertical, verticalPadding) }
+        .padding(.horizontal, horizontalPadding).padding(.vertical, verticalPadding) }
 }
 
 struct PageError: View {
@@ -188,6 +189,14 @@ struct PageTitle: View {
     }
 }
 extension View {
+    func imadeoSheetTitle(_ title: String) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(Color(uiColor: LibraryTheme.text)).accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
     @ViewBuilder func imadeoAddButton() -> some View {
         if #available(iOS 26.0, *) {
             self.buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(Color(uiColor: LibraryTheme.primary)).labelStyle(.iconOnly)
@@ -201,5 +210,14 @@ extension View {
                 ToolbarItem(placement: .principal) { PageTitle(title: title) }
             }
         } else { self }
+    }
+}
+
+struct MediaTypeBadge: View {
+    var body: some View {
+        Image(systemName: NativeMediaViewerStyle.videoSymbol)
+            .font(.system(size: NativeMediaViewerStyle.mediaBadgePointSize))
+            .foregroundStyle(Color(uiColor: NativeMediaViewerStyle.mediaBadgeTint))
+            .padding(6).accessibilityHidden(true)
     }
 }

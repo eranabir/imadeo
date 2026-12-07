@@ -74,10 +74,10 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         caption.isHidden = !list
         let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "Photo"
         caption.text = name
-        indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? "play.circle.fill" : "")
-        indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp && !selecting ? 14 : 18)
+        indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? NativeMediaViewerStyle.videoSymbol : "")
+        indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp && !selecting ? 14 : NativeMediaViewerStyle.mediaBadgePointSize)
         let showsVideoIcon = asset.mediaType == .video && !selected && !selecting && !backedUp
-        indicator.tintColor = (backedUp && !selecting) || showsVideoIcon ? LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) : LibraryTheme.primary
+        indicator.tintColor = (backedUp && !selecting) || showsVideoIcon ? NativeMediaViewerStyle.mediaBadgeTint : LibraryTheme.primary
         spinner.stopAnimating()
         indicator.isHidden = false
         accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"

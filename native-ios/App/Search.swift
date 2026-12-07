@@ -203,7 +203,7 @@ struct SearchView: View {
                                         viewer = GalleryRoute(items: search.media, index: index, total: search.media.count, path: "", itemsKey: "items")
                                     } label: {
                                         ServerThumbnail(path: "/assets/\(item.id)/thumbnail").aspectRatio(1, contentMode: .fill).clipped()
-                                            .overlay(alignment: .bottomTrailing) { if item["type"].text == "VIDEO" { Image(systemName: "play.fill").padding(6) } }
+                                            .overlay(alignment: .bottomTrailing) { if item["type"].text == "VIDEO" { MediaTypeBadge() } }
                                     }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityIdentifier("search-media-" + item.id)
                                 }
                             }

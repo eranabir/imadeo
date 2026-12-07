@@ -181,7 +181,7 @@ struct GalleryView: View {
     private func thumbnail(_ item: Item) -> some View {
         ServerThumbnail(path: "/assets/\(item.id)/thumbnail").allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
             if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) }
-            else if item["type"].text == "VIDEO" { Image(systemName: "play.fill").padding(6) }
+            else if item["type"].text == "VIDEO" { MediaTypeBadge() }
         }
     }
 
@@ -258,7 +258,7 @@ struct AssetActions: View {
         case .vault: NavigationStack { NativeVaultPrompt { lockAssets() } }
         case .details: NavigationStack { AssetDetails(item: items[0]) }
         case .rename: NativeEditForm(title: "Rename", fields: [.init("name", "Filename")], initial: ["name": items[0].title]) { values in _ = try await store.api.json("/assets/\(items[0].id)", method: "PUT", fields: ["originalFileName": .string(values["name"] ?? "")]) }
-        default: NativeItemPicker(kind: kind.rawValue, multiple: kind == .share, includeRoot: kind == .folder) { chosen in
+        default: NativeItemPicker(kind: kind.rawValue, multiple: kind == .share, includeRoot: kind == .folder, title: kind == .folder ? "Move to folder" : kind == .album ? (copy ? "Copy to album" : "Move to album") : nil) { chosen in
             switch kind {
             case .folder:
                 if let id = chosen.first, !id.isEmpty { _ = try await store.api.json("/folders/\(id)/assets", method: "PUT", fields: ["assetIds": ids]) }
@@ -291,25 +291,64 @@ struct NativeItemPicker: View {
     let kind: String
     var multiple = false
     var includeRoot = false
+    var title: String?
     let save: ([String]) async throws -> Void
     @State private var entries: [Item] = []
     @State private var chosen: Set<String> = []
     @State private var busy = false
+    @State private var loading = true
+    @State private var error: String?
     @State private var search = ""
-    var body: some View { NavigationStack { List {
-        if includeRoot { Button("Root") { chosen = [""] } }
-        ForEach(entries.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { item in
-            Button { if multiple { chosen = LibrarySelection.toggling(item.id, in: chosen) } else { chosen = [item.id] } } label: { HStack { Text(item.title); Spacer(); if chosen.contains(item.id) { Image(systemName: "checkmark") } } }
-        }
-    }.imadeoPage().navigationTitle(kind == "subject" ? "People & Pets" : kind.capitalized).searchable(text: $search)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Choose") { busy = true; Task { defer { busy = false }; do { try await save(Array(chosen)); dismiss() } catch { store.show(error) } } }.disabled(busy || chosen.isEmpty) } }
-        .task { do {
+    private var heading: String { kind == "folder" ? "Folders" : kind == "album" ? "Albums" : kind == "subject" ? "People & Pets" : "People" }
+    var body: some View { NavigationStack {
+        SettingsPage {
+            PageSearchField(text: $search, prompt: "Search " + heading.lowercased(), horizontalPadding: 0)
+            if let error { PageError(message: error) { Task { await load() } } }
+            if loading { ProgressView().frame(maxWidth: .infinity) }
+            SettingsCard(title: heading) {
+                if includeRoot { destination(nil) }
+                ForEach(entries.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { item in
+                    destination(item)
+                }
+                if !loading && error == nil && entries.isEmpty { Text("No " + heading.lowercased()).foregroundStyle(Color(uiColor: LibraryTheme.muted)).frame(maxWidth: .infinity, minHeight: 48) }
+            }
+        }.imadeoSheetTitle(title ?? (kind == "subject" ? heading : kind == "share" ? "Share with people" : "Move to folder"))
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) { Button("Choose") {
+                busy = true
+                Task { defer { busy = false }; do { try await save(Array(chosen)); dismiss() } catch { store.show(error) } }
+            }.disabled(busy || chosen.isEmpty) }
+        }.task { await load() }
+    }.tint(Color(uiColor: LibraryTheme.primary)) }
+    private func destination(_ item: Item?) -> some View {
+        let id = item?.id ?? ""
+        return Button {
+            if multiple { chosen = LibrarySelection.toggling(id, in: chosen) } else { chosen = [id] }
+        } label: {
+            HStack(spacing: 12) {
+                if let item, kind == "folder" || kind == "album" {
+                    ContainerCover(node: ContainerNode(item: item, kind: kind)).frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+                } else {
+                    Image(systemName: item == nil ? "folder" : kind == "subject" ? "person.crop.circle" : "person.2")
+                        .font(.title2).foregroundStyle(Color(uiColor: LibraryTheme.primary)).frame(width: 48, height: 48)
+                }
+                Text(item?.title ?? "Root").foregroundStyle(Color(uiColor: LibraryTheme.text)).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: chosen.contains(id) ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(Color(uiColor: chosen.contains(id) ? LibraryTheme.primary : LibraryTheme.muted))
+            }.frame(minHeight: 56).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(item?.title ?? "Root").accessibilityValue(chosen.contains(id) ? "Selected" : "Not selected")
+    }
+    private func load() async {
+        loading = true; defer { loading = false }
+        do {
             let path = kind == "folder" ? "/folders/tree" : kind == "album" ? "/albums" : kind == "subject" ? "/people-and-pets?minFaces=1&size=500" : "/users"
             let value = try await store.api.json(path)
-            if kind == "folder" { entries = flattenFolders(value.items) } else { entries = value.items.map(Item.init) }
-        } catch { store.show(error) } }
-    } }
+            if !Task.isCancelled { entries = kind == "folder" ? flattenFolders(value.items) : value.items.map(Item.init); error = nil }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
 }
+
 func flattenFolders(_ values: [JSON], prefix: String = "") -> [Item] {
     values.flatMap { value -> [Item] in
         var fields = value.fields; let name = prefix + value["name"].text; fields["name"] = .string(name)

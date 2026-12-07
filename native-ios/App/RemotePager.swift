@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @MainActor final class RemotePages: ObservableObject {
     @Published var values: [Int: Item]
@@ -41,37 +42,16 @@ struct ServerViewer: View {
     @State private var trash = false
     @State private var chromeHidden = false
     private var current: Item? { data.values[at] }
-    private var date: Date? { current.flatMap { ISO8601DateFormatter().date(from: $0["localDateTime"].text) ?? ISO8601DateFormatter().date(from: $0["createdAt"].text) } }
+    private var date: Date? { current.flatMap(ViewerMediaDate.date) }
     var body: some View {
-        NavigationStack {
-            GeometryReader { geometry in
-            NativeRemotePager(data: data, selection: $at, onTap: { withAnimation { chromeHidden.toggle() } }, onVideo: { chromeHidden = false })
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: LibraryTheme.viewer))
-                .accessibilityIdentifier("photo-viewer-canvas")
-                .safeAreaInset(edge: .bottom) {
-                    if !chromeHidden { ServerFilmstrip(data: data, selection: $at).frame(height: 44).padding(.horizontal, 16).padding(.vertical, 8) }
-                }
-                .navigationTitle(date?.formatted(date: .abbreviated, time: .shortened) ?? current?.title ?? "Photo")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Share original", systemImage: "square.and.arrow.up") { if let item = current { store.run { sharing = ActivityFiles(files: [try await MediaExport.original(item)]) } } }
-                    }
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Spacer()
-                        Button(current?["isFavorite"].flag == true ? "Remove from Favorites" : "Add to Favorites", systemImage: current?["isFavorite"].flag == true ? "heart.fill" : "heart") { if let item = current { store.run { _ = try await store.api.json("/assets/bulk", method: "PUT", fields: ["ids": .strings([item.id]), "isFavorite": .bool(!item["isFavorite"].flag)]); store.libraryChanged() } } }
-                        Button("Details", systemImage: "info.circle") { details = true }
-                        Button("Rotate", systemImage: "rotate.right") { if let item = current { store.run { _ = try await store.api.json("/assets/\(item.id)", method: "PUT", fields: ["rotation": .number(Double((item["rotation"].count + 90) % 360))]); store.libraryChanged() } } }
-                        Spacer()
-                        Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = true }
-                    }
-                }
-                .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
-                .ignoresSafeArea(.container, edges: geometry.size.width > geometry.size.height * 0.55 ? .bottom : [])
-            }
-        }.preferredColorScheme(.dark).tint(Color(uiColor: LibraryTheme.text))
+        NativeServerViewer(data: data, selection: $at, chromeHidden: $chromeHidden, date: date,
+            onClose: { dismiss() },
+            onShare: { if let item = current { store.run { sharing = ActivityFiles(files: [try await MediaExport.original(item)]) } } },
+            onFavorite: { if let item = current { store.run { _ = try await store.api.json("/assets/bulk", method: "PUT", fields: ["ids": .strings([item.id]), "isFavorite": .bool(!item["isFavorite"].flag)]); store.libraryChanged() } } },
+            onDetails: { details = true },
+            onRotate: { if let item = current { store.run { _ = try await store.api.json("/assets/\(item.id)", method: "PUT", fields: ["rotation": .number(Double((item["rotation"].count + 90) % 360))]); store.libraryChanged() } } },
+            onDelete: { trash = true })
+            .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea().preferredColorScheme(.dark)
         .sheet(item: $sharing, onDismiss: { if let sharing { MediaExport.clean(sharing.files) }; sharing = nil }) { ShareActivity(files: $0.files) }
             .sheet(isPresented: $details) { if let item = current { NavigationStack { AssetDetails(item: item).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { details = false } } } } } }
             .confirmationDialog("Move to Trash?", isPresented: $trash) { Button("Move to Trash", role: .destructive) { if let item = current { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": .strings([item.id])]); store.libraryChanged(); dismiss() } } } } message: { Text("It can be recovered for 30 days.") }
@@ -80,6 +60,103 @@ struct ServerViewer: View {
             .onChange(of: store.revision) { _, _ in Task { await data.load(at, refresh: true) } }
             .onChange(of: data.total) { _, total in at = min(at, max(0, total - 1)) }
     }
+}
+
+enum ViewerMediaDate {
+    static func date(_ item: Item) -> Date? {
+        for key in ["localDateTime", "fileCreatedAt", "createdAt"] {
+            let raw = item[key].text
+            if let date = ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) { return date }
+            for format in ["yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss"] {
+                let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = format
+                if let date = formatter.date(from: raw) { return date }
+            }
+        }
+        return nil
+    }
+}
+
+struct NativeServerViewer: UIViewControllerRepresentable {
+    @ObservedObject var data: RemotePages
+    @Binding var selection: Int
+    @Binding var chromeHidden: Bool
+    let date: Date?
+    var onClose: () -> Void
+    var onShare: () -> Void
+    var onFavorite: () -> Void
+    var onDetails: () -> Void
+    var onRotate: () -> Void
+    var onDelete: () -> Void
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let root = ServerMediaViewerController(data: data)
+        let navigation = UINavigationController(rootViewController: root)
+        navigation.overrideUserInterfaceStyle = .dark
+        navigation.view.tintColor = LibraryTheme.text
+        return navigation
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController: UINavigationController, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
+    func updateUIViewController(_ navigation: UINavigationController, context: Context) {
+        guard let root = navigation.viewControllers.first as? ServerMediaViewerController else { return }
+        root.loadViewIfNeeded()
+        if root.contentSelection != selection {
+            root.contentSelection = selection
+            root.canvas.rootView = AnyView(NativeRemotePager(data: data, selection: $selection, onTap: { chromeHidden.toggle() }, onVideo: { chromeHidden = false }))
+        }
+        let key = "\(selection)-\(data.total)-\(data.values[selection]?.id ?? "")-\(data.values[selection]?["isFavorite"].flag == true)-\(date?.timeIntervalSince1970 ?? 0)-\(chromeHidden)"
+        guard root.chromeKey != key else { return }
+        root.chromeKey = key
+        root.dateTitle.set(date: date?.formatted(date: .abbreviated, time: .omitted) ?? "Photo", time: date?.formatted(date: .omitted, time: .shortened) ?? "\(selection + 1) of \(data.total)")
+        root.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { _ in onClose() })
+        root.navigationItem.leftBarButtonItem?.accessibilityLabel = "Close"
+        root.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { _ in onShare() })
+        root.navigationItem.rightBarButtonItem?.accessibilityLabel = "Share original"
+        root.toolbarItems = NativeMediaViewerStyle.toolbar(favorite: UIAction { _ in onFavorite() }, isFavorite: data.values[selection]?["isFavorite"].flag == true,
+            details: UIAction { _ in onDetails() }, utility: NativeMediaViewerStyle.item("rotate.right", "Rotate", UIAction { _ in onRotate() }),
+            remove: UIAction(attributes: .destructive) { _ in onDelete() }, removeLabel: "Move to Trash")
+        root.strip.onSelect = { selection = $0 }
+        root.strip.update(count: data.total, selection: selection)
+        root.strip.isHidden = chromeHidden
+        navigation.setNavigationBarHidden(chromeHidden, animated: false)
+        navigation.setToolbarHidden(chromeHidden, animated: false)
+    }
+}
+
+@MainActor final class ServerMediaViewerController: UIViewController {
+    let canvas = UIHostingController(rootView: AnyView(EmptyView()))
+    let strip = PhotoFilmstrip()
+    let dateTitle = ViewerDateTitle()
+    private let data: RemotePages
+    var chromeKey: String?
+    var contentSelection: Int?
+    private var stripBottom: NSLayoutConstraint?
+    init(data: RemotePages) { self.data = data; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func viewDidLoad() {
+        super.viewDidLoad(); overrideUserInterfaceStyle = .dark; view.backgroundColor = LibraryTheme.viewer
+        navigationItem.largeTitleDisplayMode = .never; navigationItem.titleView = dateTitle
+        canvas.safeAreaRegions = []; canvas.view.backgroundColor = LibraryTheme.viewer
+        NativeMediaViewerStyle.installCanvas(canvas, in: self)
+        stripBottom = NativeMediaViewerStyle.installFilmstrip(strip, in: self)
+        strip.requestImage = { [weak self] index, completion in
+            guard let self else { return nil }
+            let task = Task { @MainActor in
+                await self.data.load(index)
+                guard !Task.isCancelled, let item = self.data.values[index] else { return }
+                let image = try? await NativeImages.shared.image("/assets/\(item.id)/thumbnail", maxSize: 108)
+                if !Task.isCancelled { completion(image) }
+            }
+            return { task.cancel() }
+        }
+    }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.navigationBar.prefersLargeTitles = false
+        navigationController?.view.tintColor = LibraryTheme.text
+    }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); NativeMediaViewerStyle.layoutFilmstrip(stripBottom, in: self) }
 }
 
 struct NativeRemotePager: UIViewControllerRepresentable {
@@ -155,27 +232,4 @@ private struct ViewerGlassStyle: ViewModifier {
 }
 extension View {
     func viewerGlass(corner: CGFloat) -> some View { modifier(ViewerGlassStyle(corner: corner)) }
-}
-
-/** All server indices share one virtualized, stable native scroll surface. */
-struct ServerFilmstrip: UIViewRepresentable {
-    @ObservedObject var data: RemotePages
-    @Binding var selection: Int
-    func makeUIView(context: Context) -> PhotoFilmstrip {
-        let view = PhotoFilmstrip()
-        view.requestImage = { index, completion in
-            let task = Task { @MainActor in
-                await data.load(index)
-                guard !Task.isCancelled, let item = data.values[index] else { return }
-                let image = try? await NativeImages.shared.image("/assets/\(item.id)/thumbnail", maxSize: 108)
-                guard !Task.isCancelled else { return }; completion(image)
-            }
-            return { task.cancel() }
-        }
-        return view
-    }
-    func updateUIView(_ view: PhotoFilmstrip, context: Context) {
-        view.onSelect = { selection = $0 }
-        view.update(count: data.total, selection: selection)
-    }
 }

@@ -524,7 +524,7 @@ private struct LibraryCollectionCover: View {
         }
     }
 }
-private struct ContainerCover: View {
+struct ContainerCover: View {
     @EnvironmentObject var store: AppState
     let node: ContainerNode
     @State private var fallbackID: String?

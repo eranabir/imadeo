@@ -27,11 +27,7 @@ import AVKit
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.titleView = dateTitle
         pages.dataSource = self; pages.delegate = self
-        addChild(pages); view.addSubview(pages.view); pages.didMove(toParent: self); pages.view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            pages.view.topAnchor.constraint(equalTo: view.topAnchor), pages.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            pages.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), pages.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)])
-        pages.view.accessibilityIdentifier = "photo-viewer-canvas"
+        NativeMediaViewerStyle.installCanvas(pages, in: self)
         strip.requestImage = { [weak self] at, completion in
             guard let self, self.assets.indices.contains(at) else { return nil }
             let options = PHImageRequestOptions(); options.deliveryMode = .opportunistic; options.resizeMode = .fast; options.isNetworkAccessAllowed = true
@@ -39,9 +35,7 @@ import AVKit
             return { [weak self] in self?.images.cancelImageRequest(request) }
         }
         strip.onSelect = { [weak self] at in self?.show(at, animated: false) }
-        strip.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(strip)
-        stripBottom = strip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
-        NSLayoutConstraint.activate([strip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), strip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), stripBottom!, strip.heightAnchor.constraint(equalToConstant: 44)])
+        stripBottom = NativeMediaViewerStyle.installFilmstrip(strip, in: self)
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         navigationItem.leftBarButtonItem?.accessibilityLabel = "Close"
         show(index, animated: false)
@@ -49,10 +43,7 @@ import AVKit
     public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.overrideUserInterfaceStyle = .dark; navigationController?.navigationBar.prefersLargeTitles = false; navigationController?.view.tintColor = LibraryTheme.text; navigationController?.setNavigationBarHidden(false, animated: false); updateActions() }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // A system toolbar on the side needs no reserved space beneath the filmstrip.
-        let bar = navigationController?.toolbar.bounds ?? .zero
-        let sideToolbar = bar.height > bar.width && bar.width > 0
-        stripBottom?.constant = sideToolbar ? view.safeAreaInsets.bottom - 8 : -8
+        NativeMediaViewerStyle.layoutFilmstrip(stripBottom, in: self)
     }
     private func page(_ at: Int) -> NativeMediaPage? {
         guard assets.indices.contains(at) else { return nil }
@@ -118,17 +109,8 @@ import AVKit
                 }
             }
         }
-        func item(_ symbol: String, _ label: String, _ action: UIAction) -> UIBarButtonItem {
-            let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: action)
-            item.accessibilityLabel = label; return item
-        }
-        toolbarItems = [
-            .flexibleSpace(),
-            item(asset.isFavorite ? "heart.fill" : "heart", asset.isFavorite ? "Remove from Favorites" : "Add to Favorites", favorite),
-            item("info.circle", "Details", details),
-            item(backedUp ? "checkmark.icloud" : "icloud.and.arrow.up", "Back up now", backup), .flexibleSpace(),
-            item("trash", "Remove from this phone", remove)
-        ]
+        toolbarItems = NativeMediaViewerStyle.toolbar(favorite: favorite, isFavorite: asset.isFavorite, details: details,
+            utility: NativeMediaViewerStyle.item(backedUp ? "checkmark.icloud" : "icloud.and.arrow.up", "Back up now", backup), remove: remove, removeLabel: "Remove from this phone")
         navigationController?.setToolbarHidden(chromeHidden, animated: false)
     }
     public func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { guard let page = controller as? NativeMediaPage else { return nil }; return self.page(page.index - 1) }
@@ -147,27 +129,6 @@ import AVKit
 }
 
 /** The original compact date/time title, hosted in the native navigation bar. */
-@MainActor private final class ViewerDateTitle: UIVisualEffectView {
-    private let dateLabel = UILabel(), timeLabel = UILabel()
-    init() {
-        super.init(effect: nil)
-        if #available(iOS 26, *) { effect = UIGlassEffect(style: .regular) }
-        else { effect = UIBlurEffect(style: .systemUltraThinMaterialDark) }
-        layer.cornerRadius = LibraryTheme.radiusPill; clipsToBounds = true
-        dateLabel.font = .preferredFont(forTextStyle: .headline); dateLabel.textColor = LibraryTheme.text
-        timeLabel.font = .preferredFont(forTextStyle: .caption1); timeLabel.textColor = LibraryTheme.muted
-        [dateLabel, timeLabel].forEach { $0.textAlignment = .center; $0.adjustsFontForContentSizeCategory = true }
-        let labels = UIStackView(arrangedSubviews: [dateLabel, timeLabel]); labels.axis = .vertical; labels.alignment = .center; labels.spacing = 2
-        contentView.addSubview(labels); labels.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([labels.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24), labels.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24), labels.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6), labels.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6)])
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layoutSubviews() { super.layoutSubviews(); layer.cornerRadius = min(bounds.height / 2, LibraryTheme.radiusPill) }
-    override var intrinsicContentSize: CGSize { CGSize(width: max(dateLabel.intrinsicContentSize.width, timeLabel.intrinsicContentSize.width) + 48, height: dateLabel.intrinsicContentSize.height + timeLabel.intrinsicContentSize.height + 14) }
-    override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
-    func set(date: String, time: String) { dateLabel.text = date; timeLabel.text = time; invalidateIntrinsicContentSize() }
-}
-
 @MainActor private final class NativeMediaPage: UIViewController, UIScrollViewDelegate {
     let index: Int
     let asset: PHAsset
@@ -176,8 +137,8 @@ import AVKit
     var onVideoActive: (() -> Void)?
     var onZoomChanged: ((Bool) -> Void)?
     private var isActive = false
-    private let scroll = UIScrollView()
-    private let image = UIImageView()
+    private let scroll = PhotoZoomScrollView()
+    private var image: UIImageView { scroll.photo }
     private let spinner = UIActivityIndicatorView(style: .large)
     private var request: PHImageRequestID = PHInvalidImageRequestID
     private let manager = PHImageManager.default()
@@ -194,7 +155,7 @@ import AVKit
         scroll.delegate = self; scroll.minimumZoomScale = 1; scroll.maximumZoomScale = 5; scroll.contentInsetAdjustmentBehavior = .never
         scroll.showsVerticalScrollIndicator = false; scroll.showsHorizontalScrollIndicator = false
         image.isAccessibilityElement = true; image.accessibilityLabel = "Photo"; image.accessibilityIdentifier = "viewer-image"
-        image.contentMode = .scaleAspectFit; scroll.addSubview(image); view.addSubview(scroll); view.addSubview(spinner)
+        image.contentMode = .scaleAspectFit; view.addSubview(scroll); view.addSubview(spinner)
         spinner.startAnimating()
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped)); scroll.addGestureRecognizer(tap)
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:))); double.numberOfTapsRequired = 2; scroll.addGestureRecognizer(double); tap.require(toFail: double)
@@ -256,18 +217,10 @@ import AVKit
         var videoFrame = view.safeAreaLayoutGuide.layoutFrame
         let bar = navigationController?.toolbar.bounds ?? .zero
         if bar.height > bar.width && bar.width > 0 { videoFrame.size.height = view.bounds.maxY - videoFrame.minY }
-        videoFrame.size.height = max(0, videoFrame.height - 60)
+        videoFrame.size.height = max(0, videoFrame.height - NativeMediaViewerStyle.videoBottomInset)
         video?.view.frame = videoFrame
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        if scroll.zoomScale == 1 {
-            let canvas = view.bounds
-            if let size = image.image?.size, size.width > 0, size.height > 0 {
-                let scale = min(canvas.width / size.width, canvas.height / size.height)
-                let fitted = CGSize(width: size.width * scale, height: size.height * scale)
-                image.frame = CGRect(x: canvas.midX - fitted.width / 2, y: canvas.midY - fitted.height / 2, width: fitted.width, height: fitted.height)
-            } else { image.frame = canvas }
-            scroll.contentSize = scroll.bounds.size
-        }
+        scroll.setNeedsLayout(); scroll.layoutIfNeeded()
         guard asset.mediaType != .video, view.bounds.width > 0, view.bounds.size != requestedSize else { return }
         requestedSize = view.bounds.size
         if request != PHInvalidImageRequestID { manager.cancelImageRequest(request) }

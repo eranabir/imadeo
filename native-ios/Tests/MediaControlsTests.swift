@@ -47,6 +47,15 @@ import AVKit
         XCTAssertFalse(FileManager.default.fileExists(atPath: rendered.url.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: input.path))
     }
+    func testServerCaptureDatesAcceptFractionalAndLegacyFormats() throws {
+        let expected = ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z")!
+        for raw in ["2026-12-01T10:00:00.000Z", "2026-12-01T10:00:00Z"] {
+            let item = Item(.object(["localDateTime": .string(raw), "createdAt": .string("2026-12-07T00:00:00Z")]))
+            XCTAssertEqual(ViewerMediaDate.date(item), expected)
+        }
+        XCTAssertNotNil(ViewerMediaDate.date(Item(.object(["localDateTime": .string("2026-12-01T10:00:00")]))))
+        XCTAssertEqual(ViewerMediaDate.date(Item(.object(["fileCreatedAt": .string("2026-12-01T10:00:00.000Z")]))), expected)
+    }
     func testAirPlayBackgroundCapabilityIsIncludedInTheApp() {
         let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]
         XCTAssertTrue(modes?.contains("audio") == true)

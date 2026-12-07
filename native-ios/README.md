@@ -123,6 +123,12 @@ or every permission/background/interruption scenario on a phone.
 
 ## TestFlight release
 
+Build 151 shares `NativeMediaViewerStyle`, `ViewerDateTitle`, `PhotoZoomScrollView`
+and `PhotoFilmstrip` between Library and server viewers. Captured dates accept
+fractional timestamps, keeping the same date/time pill rather than falling back
+to filenames. Move/copy destination sheets use the shared themed page, cards,
+search field and folder/album covers.
+
 Build 150 uses the system AVKit player and enables Audio/AirPlay background
 playback. Photos compositions are rendered to temporary H.264 MP4 files before
 handoff; unsupported external playback retries once with a rendered movie.
