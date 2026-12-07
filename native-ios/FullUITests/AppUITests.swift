@@ -224,8 +224,11 @@ final class AppUITests: XCTestCase {
         let system = app.otherElements["native-system-video-player"].firstMatch
         XCTAssertTrue(system.waitForExistence(timeout: 5))
         XCTAssertTrue(system.isHittable)
+        let strip = app.collectionViews["photo-viewer-filmstrip"]
+        XCTAssertTrue(strip.exists)
+        XCTAssertLessThanOrEqual(system.frame.maxY, strip.frame.minY - 4, "The filmstrip must remain below native video controls")
         system.tap()
-        XCTAssertTrue(system.buttons["AirPlay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 5))
         let elapsed = system.staticTexts["Elapsed Time"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         let playPause = system.buttons["Play/Pause"]
@@ -240,6 +243,12 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
         }
+        app.buttons["AirPlay"].firstMatch.press()
+        XCTAssertTrue(app.otherElements["video-airplay-playing"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Stop AirPlay"].firstMatch.isHittable)
+        let cast = XCTAttachment(screenshot: app.screenshot()); cast.name = "Direct AirPlay prepared before TV selection"; cast.lifetime = .keepAlways; add(cast)
+        app.buttons["Stop AirPlay"].firstMatch.press()
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch
@@ -596,6 +605,28 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned People and Pets header filters and search"; proof.lifetime = .keepAlways; add(proof)
     }
+    func testSelectionKeepsGalleryAndBrowseHeaderInPlace() {
+        let app = login()
+        for embedded in [true, false] {
+            if embedded {
+                fixture("__favorite")
+                app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Favorites"].press()
+            } else { openServerPhotoLibrary(app) }
+            let photo = app.buttons["Native photo 0.png"].firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 10))
+            let before = photo.frame
+            let grid = app.scrollViews["server-photo-grid"].frame
+            let heading = embedded ? app.otherElements["browse-page-header"].frame : .zero
+            photo.press(forDuration: 0.7)
+            XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
+            XCTAssertEqual(photo.frame.minY, before.minY, accuracy: 1)
+            XCTAssertEqual(app.scrollViews["server-photo-grid"].frame.minY, grid.minY, accuracy: 1)
+            if embedded { XCTAssertEqual(app.otherElements["browse-page-header"].frame.height, heading.height, accuracy: 1) }
+            let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = embedded ? "Browse selection without grid shift" : "Gallery selection without grid shift"; proof.lifetime = .keepAlways; add(proof)
+            app.buttons["Done"].firstMatch.press()
+            XCTAssertEqual(photo.frame.minY, before.minY, accuracy: 1)
+        }
+    }
     func testLockedFolderShortcutOpensVaultOutsideSettings() {
         let app = login()
         app.buttons["Settings"].firstMatch.press()
@@ -609,6 +640,8 @@ final class AppUITests: XCTestCase {
         proof.name = "Locked Folder beside Archived"; proof.lifetime = .keepAlways; add(proof)
         locked.press()
         XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["settings-card-Unlock Locked Folder"].exists)
+        let unlock = XCTAttachment(screenshot: app.screenshot()); unlock.name = "Themed Locked Folder unlock"; unlock.lifetime = .keepAlways; add(unlock)
     }
     func testFoldersAndAlbumsShowMediaWithUniformCards() {
         let app = login(); app.buttons["Browse"].firstMatch.press(); app.buttons["browse-Folders"].press()
@@ -767,7 +800,7 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(app.buttons["AirPlay"].firstMatch.isHittable)
             XCTAssertFalse(app.alerts["Unable to AirPlay media"].exists)
             let playing = XCTAttachment(screenshot: app.screenshot()); playing.name = local ? "Local shared video AirPlay player" : "Server shared video AirPlay player"; playing.lifetime = .keepAlways; add(playing)
-            app.buttons["Done"].firstMatch.press()
+            app.buttons["Stop AirPlay"].firstMatch.press()
             XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Close"].firstMatch.press()
         }
     }
@@ -785,12 +818,12 @@ final class AppUITests: XCTestCase {
             _ = airplay.waitForExistence(timeout: 5)
             let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = "Photo share sheet"; sheet.lifetime = .keepAlways; add(sheet)
             XCTAssertTrue(airplay.waitForExistence(timeout: 10)); airplay.press()
-            XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Stop AirPlay"].firstMatch.waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 10))
             XCTAssertTrue(app.otherElements["photo-airplay-playing"].waitForExistence(timeout: 10))
             XCTAssertFalse(app.alerts["Unable to AirPlay media"].exists)
             let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = local ? "Local photo AirPlay player" : "Server photo AirPlay player"; proof.lifetime = .keepAlways; add(proof)
-            app.buttons["Done"].firstMatch.press()
+            app.buttons["Stop AirPlay"].firstMatch.press()
             XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Close"].firstMatch.press()
         }
     }

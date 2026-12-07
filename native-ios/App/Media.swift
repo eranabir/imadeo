@@ -166,6 +166,7 @@ struct AssetDetails: View {
 struct InlineVideo: UIViewControllerRepresentable {
     let player: AVPlayer
     var onTap: (() -> Void)?
-    func makeUIViewController(context: Context) -> NativeInlineVideoController { NativeInlineVideoController(player: player) }
+    func makeUIViewController(context: Context) -> NativeInlineVideoController { NativeInlineVideoController(player: player, allowsRouting: false) }
     func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player) }
+    static func dismantleUIViewController(_ view: NativeInlineVideoController, coordinator: ()) { view.stop() }
 }

@@ -14,6 +14,15 @@ final class CollectionControls: ObservableObject {
     func clearSelection() { selected = []; selectedPhotos = [] }
     func finishSelection() { selecting = false; clearSelection() }
 }
+struct GallerySelectionSummary: Equatable {
+    let count: Int
+    let finish: () -> Void
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.count == rhs.count }
+}
+struct GallerySelectionPreference: PreferenceKey {
+    static var defaultValue: GallerySelectionSummary? = nil
+    static func reduce(value: inout GallerySelectionSummary?, nextValue: () -> GallerySelectionSummary?) { value = nextValue() ?? value }
+}
 struct GalleryView: View {
     @EnvironmentObject var store: AppState
     let title: String
@@ -121,13 +130,14 @@ struct GalleryView: View {
                     }.buttonStyle(.plain).allowsHitTesting(selecting).accessibilityLabel(selecting ? "Select all photos from " + displayDay(day.day) : displayDay(day.day)).accessibilityIdentifier("timeline-date-badge").padding(.leading, 16).padding(.top, 6)
                 }
             }.background(Color(uiColor: LibraryTheme.bg)).imadeoPage().navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .preference(key: GallerySelectionPreference.self, value: !showsTitle && selecting ? GallerySelectionSummary(count: controls.selectedCount, finish: controls.finishSelection) : nil)
             .toolbar {
-                if showsTitle || selecting {
+                if showsTitle {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 12) {
                         PageTitle(title: selecting ? "\(controls.selectedCount) selected" : title)
                         if selecting { Button("Done") { controls.finishSelection() }.frame(height: 44) }
-                    }.frame(width: headerWidth).buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
+                    }.frame(width: headerWidth, height: 44).buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
                 }
                 }
                 ToolbarItem(placement: .primaryAction) {

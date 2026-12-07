@@ -5,7 +5,7 @@ import AVKit
 
 /** Native paging and zoom do not cross a JavaScript bridge or share gesture ownership. */
 @MainActor public final class NativePhotoViewer: UIViewController, UIPageViewControllerDataSource,
-    UIPageViewControllerDelegate {
+    UIPageViewControllerDelegate, NativeAirPlayViewerHost {
     private let dateTitle = ViewerDateTitle()
     private var assets: [PHAsset]
     private var index: Int
@@ -14,6 +14,7 @@ import AVKit
     private let images = PHCachingImageManager()
     private let strip = PhotoFilmstrip()
     private var stripBottom: NSLayoutConstraint?
+    private var airPlayActive = false
     private var chromeHidden = false
     private var pageTransitioning = false
     private var queuedIndex: Int?
@@ -44,6 +45,16 @@ import AVKit
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         NativeMediaViewerStyle.layoutFilmstrip(stripBottom, in: self)
+    }
+    func setAirPlayActive(_ active: Bool) { airPlayActive = active; updateActions() }
+    func stopAirPlay() {
+        NotificationCenter.default.post(name: NativeMediaAirPlayActivity.willStop, object: nil)
+        (pages.viewControllers?.first as? NativeMediaPage)?.stopPlayback()
+        dismiss(animated: true)
+    }
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true { (pages.viewControllers?.first as? NativeMediaPage)?.stopPlayback() }
     }
     private func page(_ at: Int) -> NativeMediaPage? {
         guard assets.indices.contains(at) else { return nil }
@@ -100,6 +111,14 @@ import AVKit
         navigationItem.prompt = nil
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: share)
         navigationItem.rightBarButtonItem?.accessibilityLabel = "Share original"
+        if asset.mediaType == .video {
+            let airPlay = UIBarButtonItem(image: UIImage(systemName: "airplay.video"), primaryAction: UIAction { [weak self] _ in
+                guard let self else { return }
+                (self.pages.viewControllers?.first as? NativeMediaPage)?.presentAirPlay()
+            })
+            airPlay.accessibilityLabel = "AirPlay"; navigationItem.rightBarButtonItems = [navigationItem.rightBarButtonItem!, airPlay]
+        }
+        NativeMediaViewerStyle.installStopControl(on: self, active: airPlayActive) { [weak self] in self?.stopAirPlay() }
         let favorite = UIAction { [weak self] _ in
             PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: asset).isFavorite = !asset.isFavorite } completionHandler: { _, error in
                 Task { @MainActor in
@@ -144,6 +163,9 @@ import AVKit
     private let manager = PHImageManager.default()
     private var video: NativeInlineVideoController?
     private var preparedVideo: NativeAirPlayVideo?
+#if DEBUG
+    private var diagnosticLooper: AVPlayerLooper?
+#endif
     private var videoTask: Task<Void, Never>?
     private var attemptedAirPlayRecovery = false
     private var requestedSize = CGSize.zero
@@ -170,11 +192,23 @@ import AVKit
                             let prepared = try await NativeAirPlayVideo.prepare(item)
                             guard let self, !Task.isCancelled else { return }
                             self.preparedVideo = prepared; self.spinner.stopAnimating()
-                            let player = NativeInlineVideoController(player: AVPlayer(playerItem: prepared.item))
+                            let playback: AVPlayer
+#if DEBUG
+                            if ProcessInfo.processInfo.environment["IMADEO_AIRPLAY_TEST_URL"] != nil {
+                                let queue = AVQueuePlayer(); self.diagnosticLooper = AVPlayerLooper(player: queue, templateItem: prepared.item); playback = queue
+                            } else { playback = AVPlayer(playerItem: prepared.item) }
+#else
+                            playback = AVPlayer(playerItem: prepared.item)
+#endif
+                            let player = NativeInlineVideoController(player: playback, allowsRouting: false)
+                            player.onExternalPlaybackRequested = { [weak self] in self?.recoverAirPlay(item) }
                             player.onExternalPlaybackFailure = { [weak self] in self?.recoverAirPlay(item) }
                             self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
                             player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()
                             if self.isActive && self.autoplay { player.player?.play() }
+#if DEBUG
+                            if ProcessInfo.processInfo.environment["IMADEO_AIRPLAY_TEST_URL"] != nil { player.player?.play() }
+#endif
                         } catch {
                             guard let self, !Task.isCancelled else { return }
                             self.spinner.stopAnimating(); self.showFailure([PHImageErrorKey: error])
@@ -193,7 +227,15 @@ import AVKit
             do {
                 let prepared = try await NativeAirPlayVideo.render(original)
                 guard let self, !Task.isCancelled, let controller = self.video else { return }
-                let player = AVPlayer(playerItem: prepared.item)
+                let player: AVPlayer
+#if DEBUG
+                if ProcessInfo.processInfo.environment["IMADEO_AIRPLAY_TEST_URL"] != nil {
+                    diagnosticLooper?.disableLooping()
+                    let queue = AVQueuePlayer(); diagnosticLooper = AVPlayerLooper(player: queue, templateItem: prepared.item); player = queue
+                } else { player = AVPlayer(playerItem: prepared.item) }
+#else
+                player = AVPlayer(playerItem: prepared.item)
+#endif
                 controller.replacePlayer(player)
                 self.preparedVideo = prepared; self.spinner.stopAnimating()
                 if position.isNumeric { await player.seek(to: position) }
@@ -207,6 +249,7 @@ import AVKit
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); isActive = true; if asset.mediaType == .video { onVideoActive?() }; if autoplay { video?.player?.play() } }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        video?.recordState("page-will-disappear fullscreen=\(video?.isPresentingFullscreen == true) dismissing=\(isBeingDismissed) parentDismissing=\(navigationController?.isBeingDismissed == true)")
         // Entering AVKit full screen removes the inline presenting view. The
         // same player must keep running throughout that system transition.
         guard video?.isPresentingFullscreen != true else { return }
@@ -215,8 +258,6 @@ import AVKit
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews(); scroll.frame = view.bounds
         var videoFrame = view.safeAreaLayoutGuide.layoutFrame
-        let bar = navigationController?.toolbar.bounds ?? .zero
-        if bar.height > bar.width && bar.width > 0 { videoFrame.size.height = view.bounds.maxY - videoFrame.minY }
         videoFrame.size.height = max(0, videoFrame.height - NativeMediaViewerStyle.videoBottomInset)
         video?.view.frame = videoFrame
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
@@ -231,6 +272,16 @@ import AVKit
             if let result { self.image.image = result; self.view.setNeedsLayout(); self.spinner.stopAnimating() }
             else if info?[PHImageCancelledKey] as? Bool != true { self.spinner.stopAnimating(); self.showFailure(info) }
         }
+    }
+    func presentAirPlay() {
+        guard let item = video?.player?.currentItem else { return }
+        MediaAirPlayController.present(sourceItem: item, from: self)
+    }
+    func stopPlayback() {
+        videoTask?.cancel(); video?.stop(); preparedVideo = nil; isActive = false
+#if DEBUG
+        diagnosticLooper?.disableLooping(); diagnosticLooper = nil
+#endif
     }
     private func showFailure(_ info: [AnyHashable: Any]?) {
         let label = UILabel(); label.numberOfLines = 0; label.textAlignment = .center; label.textColor = LibraryTheme.text

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 /** A public share action routes photos and movies through AVKit. */
 @MainActor final class NativeMediaAirPlayActivity: UIActivity {
+    static let willStop = Notification.Name("ImadeoMediaAirPlayWillStop")
     static let willBegin = Notification.Name("ImadeoMediaAirPlayWillBegin")
     private var images: [UIImage] = []
     private var movies: SharedAirPlayMovies?
@@ -50,34 +51,50 @@ import UniformTypeIdentifiers
     }
 }
 
-@MainActor private final class MediaAirPlayController: UIViewController {
+@MainActor final class MediaAirPlayController: UIViewController {
     private let images: [UIImage]
+    private let sourceItem: AVPlayerItem?
     private let movies: SharedAirPlayMovies?
     private let preparationError: Error?
     private var preparedMovies: [NativeAirPlayVideo] = []
     private let playerController = AVPlayerViewController()
     private var player: AVQueuePlayer?
+#if DEBUG
+    private var diagnostics: AirPlayDiagnostics?
+#endif
     private var looper: AVPlayerLooper?
     private var file: URL?
+    private var photoServer: NativeAirPlayFileServer?
+    private var sourceCleanup: (() -> Void)?
     private var preparation: Task<Void, Never>?
     var onFinish: (() -> Void)?
-    init(images: [UIImage], movies: SharedAirPlayMovies?, preparationError: Error?) {
-        self.images = images; self.movies = movies; self.preparationError = preparationError
+    init(images: [UIImage], movies: SharedAirPlayMovies?, preparationError: Error?, sourceItem: AVPlayerItem? = nil) {
+        self.images = images; self.movies = movies; self.preparationError = preparationError; self.sourceItem = sourceItem
         super.init(nibName: nil, bundle: nil)
     }
+    static func present(sourceItem: AVPlayerItem, from presenter: UIViewController, cleanup: @escaping () -> Void = {}) {
+        NotificationCenter.default.post(name: NativeMediaAirPlayActivity.willBegin, object: nil)
+        let viewer = MediaAirPlayController(images: [], movies: nil, preparationError: nil, sourceItem: sourceItem)
+        viewer.sourceCleanup = cleanup
+        let navigation = UINavigationController(rootViewController: viewer)
+        navigation.overrideUserInterfaceStyle = .dark; navigation.view.tintColor = LibraryTheme.text
+        navigation.view.backgroundColor = LibraryTheme.viewer; navigation.navigationBar.prefersLargeTitles = false
+        viewer.onFinish = { [weak navigation] in navigation?.dismiss(animated: true) }
+        presenter.present(navigation, animated: true)
+    }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { preparation?.cancel(); if let file { try? FileManager.default.removeItem(at: file) } }
+    deinit { preparation?.cancel(); sourceCleanup?(); if let file { try? FileManager.default.removeItem(at: file) } }
     override func viewDidLoad() {
         super.viewDidLoad(); overrideUserInterfaceStyle = .dark; view.backgroundColor = LibraryTheme.viewer
         title = "AirPlay"; navigationItem.largeTitleDisplayMode = .never
         let heading = UILabel(); heading.text = "AirPlay"; heading.font = .preferredFont(forTextStyle: .headline); heading.textColor = LibraryTheme.text; navigationItem.titleView = heading
         let route = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44)); route.prioritizesVideoDevices = true
         route.tintColor = LibraryTheme.text; route.activeTintColor = LibraryTheme.primary
-        let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.onFinish?() })
+        let done = UIBarButtonItem(title: "Stop AirPlay", primaryAction: UIAction { [weak self] _ in self?.finish() })
         navigationItem.leftBarButtonItem = done
         navigationItem.rightBarButtonItem = UIBarButtonItem(customView: route)
         NativeMediaViewerStyle.installCanvas(playerController, in: self)
-        playerController.allowsPictureInPicturePlayback = false; playerController.showsPlaybackControls = movies != nil
+        playerController.allowsPictureInPicturePlayback = false; playerController.showsPlaybackControls = movies != nil || sourceItem != nil
         let spinner = UIActivityIndicatorView(style: .large); spinner.center = view.center; spinner.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; view.addSubview(spinner); spinner.startAnimating()
         preparation = Task { [weak self] in
             guard let self else { return }
@@ -86,9 +103,21 @@ import UniformTypeIdentifiers
                 NativeInlineVideoController.configureAudioSession()
                 let player = AVQueuePlayer(); player.allowsExternalPlayback = true; player.usesExternalPlaybackWhileExternalScreenIsActive = true
                 self.player = player
-                if let movies {
+#if DEBUG
+                diagnostics = AirPlayDiagnostics(player: player, scope: movies == nil && sourceItem == nil ? "shared-photo" : "shared-video")
+#endif
+                if let sourceItem {
+                    let prepared = try await NativeAirPlayVideo.render(sourceItem)
+                    try Task.checkCancellation(); preparedMovies.append(prepared)
+#if DEBUG
+                    if ProcessInfo.processInfo.environment["IMADEO_AIRPLAY_TEST_URL"] != nil { looper = AVPlayerLooper(player: player, templateItem: prepared.item) }
+                    else { player.insert(prepared.item, after: nil) }
+#else
+                    player.insert(prepared.item, after: nil)
+#endif
+                } else if let movies {
                     for url in movies.urls {
-                        let prepared = try await NativeAirPlayVideo.prepare(AVPlayerItem(url: url))
+                        let prepared = try await NativeAirPlayVideo.render(AVPlayerItem(url: url))
                         try Task.checkCancellation()
                         preparedMovies.append(prepared); player.insert(prepared.item, after: nil)
                     }
@@ -96,10 +125,11 @@ import UniformTypeIdentifiers
                     let file = try await PhotoAirPlayMovie.create(images: images)
                     guard !Task.isCancelled else { try? FileManager.default.removeItem(at: file); return }
                     self.file = file
-                    looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+                    photoServer = try await NativeAirPlayFileServer.start(file: file)
+                    looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: photoServer?.url ?? file))
                 }
                 playerController.player = player; player.play(); spinner.removeFromSuperview()
-                playerController.view.accessibilityIdentifier = movies == nil ? "photo-airplay-playing" : "video-airplay-playing"
+                playerController.view.accessibilityIdentifier = movies == nil && sourceItem == nil ? "photo-airplay-playing" : "video-airplay-playing"
             } catch {
                 spinner.removeFromSuperview()
                 guard !Task.isCancelled else { return }
@@ -108,12 +138,27 @@ import UniformTypeIdentifiers
             }
         }
     }
+    private func finish() { stopPlayback(); onFinish?() }
+    private func stopPlayback() {
+        preparation?.cancel(); player?.pause(); player?.allowsExternalPlayback = false
+        looper?.disableLooping(); looper = nil; playerController.player = nil; player?.removeAllItems(); player = nil
+        preparedMovies.removeAll(); photoServer = nil
+        sourceCleanup?(); sourceCleanup = nil
+#if DEBUG
+        diagnostics = nil
+#endif
+        if let file { try? FileManager.default.removeItem(at: file); self.file = nil }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true { stopPlayback() }
+    }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard isBeingDismissed || navigationController?.isBeingDismissed == true else { return }
-        preparation?.cancel(); player?.pause(); looper?.disableLooping(); playerController.player = nil; player?.removeAllItems(); preparedMovies.removeAll()
-        if let file { try? FileManager.default.removeItem(at: file); self.file = nil }
+        if isBeingDismissed || navigationController?.isBeingDismissed == true { stopPlayback() }
     }
+
 }
 
 /** Own source copies while the share sheet cleans up its exported originals. */
@@ -142,7 +187,7 @@ enum PhotoAirPlayMovie {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("imadeo-photo-airplay-\(UUID().uuidString).mp4")
             do {
                 let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
-                let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1920, AVVideoHeightKey: 1080])
+                let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1920, AVVideoHeightKey: 1080, AVVideoCompressionPropertiesKey: [AVVideoExpectedSourceFrameRateKey: 30, AVVideoMaxKeyFrameIntervalKey: 60, AVVideoProfileLevelKey: AVVideoProfileLevelH264MainAutoLevel]])
                 let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: 1920, kCVPixelBufferHeightKey as String: 1080, kCVPixelBufferCGImageCompatibilityKey as String: true, kCVPixelBufferCGBitmapContextCompatibilityKey as String: true])
                 writer.add(input)
                 guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
@@ -159,14 +204,14 @@ enum PhotoAirPlayMovie {
                     context.translateBy(x: 0, y: 1080); context.scaleBy(x: 1, y: -1)
                     UIGraphicsPushContext(context); image.draw(in: CGRect(x: (1920 - size.width) / 2, y: (1080 - size.height) / 2, width: size.width, height: size.height)); UIGraphicsPopContext()
                     CVPixelBufferUnlockBaseAddress(buffer, [])
-                    // Repeat at 1 fps: each photo remains visible for ten seconds, then the sequence loops.
-                    for second in 0..<10 {
+                    // Each photo remains visible for ten seconds at a standard 30 fps.
+                    for frame in 0..<300 {
                         while !input.isReadyForMoreMediaData {
                             try Task.checkCancellation()
                             guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
                             try await Task.sleep(nanoseconds: 10_000_000)
                         }
-                        guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index * 10 + second), timescale: 1)) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                        guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index * 300 + frame), timescale: 30)) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
                     }
                 }
                 writer.endSession(atSourceTime: CMTime(value: Int64(images.count * 10), timescale: 1)); input.markAsFinished()

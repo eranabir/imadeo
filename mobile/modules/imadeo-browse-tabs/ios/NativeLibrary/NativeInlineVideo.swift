@@ -7,12 +7,19 @@ import AVKit
     private(set) var player: AVPlayer?
     private(set) var isPresentingFullscreen = false
     private let playback = AVPlayerViewController()
+    private let allowsRouting: Bool
     var onExternalPlaybackFailure: (() -> Void)?
+    var onExternalPlaybackRequested: (() -> Void)?
     private var itemObservation: NSKeyValueObservation?
     private var shareObservation: NSObjectProtocol?
-    init(player: AVPlayer) { self.player = player; super.init(nibName: nil, bundle: nil) }
+    private var stopObservation: NSObjectProtocol?
+    private var routeObservation: NSKeyValueObservation?
+#if DEBUG
+    private var diagnostics: AirPlayDiagnostics?
+#endif
+    init(player: AVPlayer, allowsRouting: Bool = true) { self.player = player; self.allowsRouting = allowsRouting; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) } }
+    deinit { if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) }; if let stopObservation { NotificationCenter.default.removeObserver(stopObservation) } }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.accessibilityIdentifier = "compact-video-player"
@@ -31,7 +38,45 @@ import AVKit
         shareObservation = NotificationCenter.default.addObserver(forName: NativeMediaAirPlayActivity.willBegin, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.player?.pause() }
         }
+        stopObservation = NotificationCenter.default.addObserver(forName: NativeMediaAirPlayActivity.willStop, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.stop() }
+        }
         configurePlayback()
+    }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard !isPresentingFullscreen else { return }
+        var frame = view.bounds
+        var ancestor = view.superview
+        while let container = ancestor {
+            if let strip = container.subviews.first(where: { $0 is PhotoFilmstrip && !$0.isHidden }) {
+                let top = strip.convert(strip.bounds, to: view).minY
+                frame.size.height = min(frame.height, max(0, top - 8))
+                break
+            }
+            ancestor = container.superview
+        }
+        if playback.view.frame != frame { playback.view.frame = frame }
+    }
+    func recordState(_ event: String) {
+#if DEBUG
+        diagnostics?.snapshot(event)
+#endif
+    }
+    func stop() {
+        player?.pause(); player?.allowsExternalPlayback = false
+        player?.replaceCurrentItem(with: nil); playback.player = nil; player = nil
+#if DEBUG
+        diagnostics = nil
+#endif
+    }
+    private func notifyAirPlayHost() {
+        guard viewIfLoaded?.window != nil else { return }
+        var owner = parent
+        while let controller = owner {
+            if let host = controller as? NativeAirPlayViewerHost { host.setAirPlayActive(player?.isExternalPlaybackActive == true); return }
+            owner = controller.parent
+        }
     }
     func replacePlayer(_ next: AVPlayer) {
         guard player !== next else { return }
@@ -50,7 +95,16 @@ import AVKit
     }
     private func configurePlayback() {
         Self.configureAudioSession()
-        player?.allowsExternalPlayback = true
+#if DEBUG
+        diagnostics = player.map { AirPlayDiagnostics(player: $0, scope: "inline-video") }
+#endif
+        routeObservation = player?.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }; self.notifyAirPlayHost()
+                if self.player?.isExternalPlaybackActive == true { self.onExternalPlaybackRequested?() }
+            }
+        }
+        player?.allowsExternalPlayback = allowsRouting
         player?.usesExternalPlaybackWhileExternalScreenIsActive = true
         itemObservation = player?.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             guard item.status == .failed, NativeAirPlayVideo.isExternalPlaybackFailure(item.error) else { return }

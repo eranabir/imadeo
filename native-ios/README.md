@@ -248,3 +248,20 @@ The action owns source copies until dismissal, prepares H.264/AAC player items,
 keeps the native TV picker visible, and shows AVKit playback controls for videos.
 Starting this AirPlay player pauses the underlying viewer to avoid two competing
 players. Photo sharing retains its existing slideshow presentation.
+
+Build 155 prepares a separate H.264/AAC casting copy at no more than 30 fps,
+with source-track timing disabled. A temporary, single-file Wi-Fi HTTP endpoint
+provides byte-range delivery to the receiver; an unguessable path restricts the
+endpoint and it closes with the player. A physical-device comparison confirmed
+the same exported bytes failed as a file URL and played over HTTP. The iPhone-only
+stream and explicit Stop AirPlay control were then verified on the physical TV.
+Phone viewing retains the original Photos player item, resolution, frame rate
+and edits. Library and server viewers offer an AirPlay action that prepares the
+compatible player before presenting the TV picker. Server originals download
+before preparation rather than exporting directly from an authenticated stream.
+
+Gallery selection reuses the existing Browse heading and reserves the same title
+height in standalone galleries, preventing grid shifts. Locked Folder and the
+lock-action prompt share themed password cards. Video controls reserve the
+filmstrip area, including side-toolbar layouts. Debug-only route/item diagnostics
+are available for physical-device failure reproduction.

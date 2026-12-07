@@ -3,9 +3,10 @@ import MapKit
 
 struct BrowseView: View {
     @State private var shelf = "Folders"
+    @State private var selectionHeader: GallerySelectionSummary?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            LibraryPageHeading(title: shelf).accessibilityIdentifier("browse-page-header")
+            LibraryPageHeading(title: shelf, selection: selectionHeader).accessibilityIdentifier("browse-page-header")
             PageSections(options: [PageSectionOption(id: "Folders", label: "Folders", symbol: "folder"), .init(id: "Favorites", label: "Favorites", symbol: "heart"), .init(id: "Devices", label: "Devices", symbol: "externaldrive"), .init(id: "Places", label: "Places", symbol: "mappin.and.ellipse"), .init(id: "Sharing", label: "Sharing", symbol: "square.and.arrow.up")], selection: $shelf).accessibilityIdentifier("browse-section-bar").padding(.horizontal, -4).padding(.vertical, 4)
             switch shelf {
             case "Folders": FolderView(showsTitle: false)
@@ -15,6 +16,7 @@ struct BrowseView: View {
             default: SharingView(showsTitle: false)
             }
         }.background(Color(uiColor: LibraryTheme.bg)).navigationTitle("")
+        .onPreferenceChange(GallerySelectionPreference.self) { selectionHeader = $0 }
     }
 }
 struct FolderView: View {
@@ -326,18 +328,21 @@ struct LockedView: View {
             NavigationLink("Locked folders") { LockedContainers(kind: "folder") }
             NavigationLink("Locked albums") { LockedContainers(kind: "album") }
             Button("Lock now") { lock() }
-        } } else { Form {
-            SecureField("Private password", text: $password)
-            if !status["isConfigured"].flag { SecureField("Confirm private password", text: $confirm) }
-            Button("Unlock") { store.run {
-                guard password.count >= 8 else { throw APIError(0, "The private password must be at least 8 characters.") }
-                if !status["isConfigured"].flag { guard password == confirm else { throw APIError(0, "Passwords do not match.") }; _ = try await store.api.json("/auth/vault/pin", method: "POST", fields: ["pin": .string(password)]) }
-                let grant = try await store.api.json("/auth/vault/unlock", method: "POST", fields: ["pin": .string(password)]); password = ""; confirm = ""; store.setVault(grant)
-            } }
+        } } else { SettingsPage {
+            VaultPasswordCard(configured: status["isConfigured"].flag, password: $password, confirm: $confirm) {
+                unlock()
+            }
         } }
-    }.imadeoPage().imadeoTitle("Locked").task { do { status = try await store.api.json("/auth/vault"); store.setVault(status) } catch { store.show(error) } }
+    }.imadeoPage().imadeoTitle("Locked Folder").task { do { status = try await store.api.json("/auth/vault"); store.setVault(status) } catch { store.show(error) } }
         .onChange(of: phase) { _, value in if value != .active { store.resetVault(); password = ""; confirm = "" } }
         .onChange(of: store.selectedTab) { _, _ in lock() }
+    }
+    private func unlock() {
+        store.run {
+            guard password.count >= 8 else { throw APIError(0, "The private password must be at least 8 characters.") }
+            if !status["isConfigured"].flag { guard password == confirm else { throw APIError(0, "Passwords do not match.") }; _ = try await store.api.json("/auth/vault/pin", method: "POST", fields: ["pin": .string(password)]) }
+            let grant = try await store.api.json("/auth/vault/unlock", method: "POST", fields: ["pin": .string(password)]); password = ""; confirm = ""; store.setVault(grant)
+        }
     }
     private func lock() { store.resetVault(); store.run { _ = try await store.api.json("/auth/vault/lock", method: "POST") } }
 }
@@ -353,6 +358,34 @@ struct LockedContainers: View {
     }
 }
 func escaped(_ string: String) -> String { string.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
+/** One themed unlock surface for Locked Folder and the photo-action prompt. */
+struct VaultPasswordCard: View {
+    let configured: Bool
+    @Binding var password: String
+    @Binding var confirm: String
+    var busy = false
+    let unlock: () -> Void
+    var body: some View {
+        SettingsCard(title: configured ? "Unlock Locked Folder" : "Set up Locked Folder") {
+            SecureField("Private password", text: $password, prompt: Text("Private password").foregroundStyle(Color(uiColor: LibraryTheme.muted)))
+                .textContentType(configured ? .password : .newPassword).modifier(VaultFieldStyle())
+            if !configured {
+                SecureField("Confirm private password", text: $confirm, prompt: Text("Confirm private password").foregroundStyle(Color(uiColor: LibraryTheme.muted)))
+                    .textContentType(.newPassword).modifier(VaultFieldStyle())
+            }
+            Button("Unlock", action: unlock).buttonStyle(SettingsActionStyle()).disabled(busy)
+            if busy { ProgressView().frame(maxWidth: .infinity) }
+        }
+    }
+}
+private struct VaultFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content.textInputAutocapitalization(.never).autocorrectionDisabled()
+            .padding(12).frame(minHeight: 44)
+            .background(Color(uiColor: LibraryTheme.bg), in: RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+            .overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusSm).strokeBorder(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
+    }
+}
 struct NativeVaultPrompt: View {
     @EnvironmentObject var store: AppState
     @Environment(\.dismiss) var dismiss
@@ -361,19 +394,16 @@ struct NativeVaultPrompt: View {
     @State private var password = ""
     @State private var confirm = ""
     @State private var busy = false
-    var body: some View { Form {
-        SecureField("Private password", text: $password)
-        if !status["isConfigured"].flag { SecureField("Confirm private password", text: $confirm) }
-        Button("Unlock") {
+    var body: some View { SettingsPage {
+        VaultPasswordCard(configured: status["isConfigured"].flag, password: $password, confirm: $confirm, busy: busy) {
             busy = true
             Task { defer { busy = false }; do {
                 guard password.count >= 8 else { throw APIError(0, "The private password must be at least 8 characters.") }
                 if !status["isConfigured"].flag { guard password == confirm else { throw APIError(0, "Passwords do not match.") }; _ = try await store.api.json("/auth/vault/pin", method: "POST", fields: ["pin": .string(password)]) }
                 let grant = try await store.api.json("/auth/vault/unlock", method: "POST", fields: ["pin": .string(password)]); store.setVault(grant); password = ""; confirm = ""; completed(); dismiss()
             } catch { store.show(error) } }
-        }.disabled(busy)
-        if busy { ProgressView() }
-    }.imadeoPage().imadeoTitle("Locked").toolbar { Button("Cancel") { dismiss() } }.task { do { status = try await store.api.json("/auth/vault") } catch { store.show(error) } }
+        }
+    }.imadeoSheetTitle("Locked Folder").toolbar { Button("Cancel") { dismiss() } }.task { do { status = try await store.api.json("/auth/vault") } catch { store.show(error) } }
     }
 }
 

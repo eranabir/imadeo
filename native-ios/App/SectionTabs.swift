@@ -169,12 +169,17 @@ struct PageError: View {
 /** Reuse the Library heading so title metrics and page insets stay identical. */
 struct LibraryPageHeading: UIViewRepresentable {
     let title: String
+    var selection: GallerySelectionSummary?
     func makeUIView(context: Context) -> LibraryPageHeader {
         let view = LibraryPageHeader()
         view.subtitleLabel.isHidden = true
+        view.titleLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         return view
     }
-    func updateUIView(_ view: LibraryPageHeader, context: Context) { view.titleLabel.text = title }
+    func updateUIView(_ view: LibraryPageHeader, context: Context) {
+        view.titleLabel.text = selection.map { "\($0.count) selected" } ?? title
+        view.setActions(selection.map { summary in [LibraryPageHeader.textButton("Done", label: "Done", action: UIAction { _ in summary.finish() })] } ?? [])
+    }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: LibraryPageHeader, context: Context) -> CGSize? {
         uiView.systemLayoutSizeFitting(CGSize(width: proposal.width ?? 320, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
     }

@@ -1,6 +1,8 @@
 #if canImport(UIKit)
 import UIKit
 
+@MainActor protocol NativeAirPlayViewerHost: AnyObject { func setAirPlayActive(_ active: Bool); func stopAirPlay() }
+
 /** One native shell for device and server media, independent of its data source. */
 @MainActor enum NativeMediaViewerStyle {
     static let videoSymbol = "play.circle.fill"
@@ -32,6 +34,16 @@ import UIKit
     static func item(_ symbol: String, _ label: String, _ action: UIAction) -> UIBarButtonItem {
         let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: action)
         item.accessibilityLabel = label; return item
+    }
+    static func installStopControl(on controller: UIViewController, active: Bool, stop: @escaping () -> Void) {
+        var items = controller.navigationItem.rightBarButtonItems ?? []
+        items.removeAll { $0.accessibilityIdentifier == "stop-airplay" }
+        if active {
+            let button = UIBarButtonItem(title: "Stop AirPlay", primaryAction: UIAction { _ in stop() })
+            button.accessibilityIdentifier = "stop-airplay"; button.accessibilityLabel = "Stop AirPlay"
+            items.append(button)
+        }
+        controller.navigationItem.rightBarButtonItems = items
     }
     static func toolbar(favorite: UIAction, isFavorite: Bool, details: UIAction, utility: UIBarButtonItem, remove: UIAction, removeLabel: String) -> [UIBarButtonItem] {
         [.flexibleSpace(), item(isFavorite ? "heart.fill" : "heart", isFavorite ? "Remove from Favorites" : "Add to Favorites", favorite), item("info.circle", "Details", details), utility, .flexibleSpace(), item("trash", removeLabel, remove)]

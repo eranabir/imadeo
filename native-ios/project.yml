@@ -62,7 +62,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.imadeo.mobile
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: 1.1.0
-        CURRENT_PROJECT_VERSION: "154"
+        CURRENT_PROJECT_VERSION: "155"
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: app.imadeo.mobile.nativeqa
@@ -111,6 +111,8 @@ targets:
     sources:
       - Tests
       - path: TestSupport/video.mp4
+        buildPhase: resources
+      - path: TestSupport/video120.mp4
         buildPhase: resources
     dependencies:
       - target: Imadeo

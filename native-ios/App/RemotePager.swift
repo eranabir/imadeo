@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import UIKit
 
@@ -101,6 +102,7 @@ struct NativeServerViewer: UIViewControllerRepresentable {
     func updateUIViewController(_ navigation: UINavigationController, context: Context) {
         guard let root = navigation.viewControllers.first as? ServerMediaViewerController else { return }
         root.loadViewIfNeeded()
+        root.onStopAirPlay = onClose
         if root.contentSelection != selection {
             root.contentSelection = selection
             root.canvas.rootView = AnyView(NativeRemotePager(data: data, selection: $selection, onTap: { chromeHidden.toggle() }, onVideo: { chromeHidden = false }))
@@ -113,6 +115,11 @@ struct NativeServerViewer: UIViewControllerRepresentable {
         root.navigationItem.leftBarButtonItem?.accessibilityLabel = "Close"
         root.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { _ in onShare() })
         root.navigationItem.rightBarButtonItem?.accessibilityLabel = "Share original"
+        if data.values[selection]?["type"].text == "VIDEO" {
+            let airPlay = UIBarButtonItem(image: UIImage(systemName: "airplay.video"), primaryAction: UIAction { [weak root] _ in root?.presentAirPlay() })
+            airPlay.accessibilityLabel = "AirPlay"; root.navigationItem.rightBarButtonItems = [root.navigationItem.rightBarButtonItem!, airPlay]
+        }
+        root.refreshAirPlayStopControl()
         root.toolbarItems = NativeMediaViewerStyle.toolbar(favorite: UIAction { _ in onFavorite() }, isFavorite: data.values[selection]?["isFavorite"].flag == true,
             details: UIAction { _ in onDetails() }, utility: NativeMediaViewerStyle.item("rotate.right", "Rotate", UIAction { _ in onRotate() }),
             remove: UIAction(attributes: .destructive) { _ in onDelete() }, removeLabel: "Move to Trash")
@@ -124,7 +131,33 @@ struct NativeServerViewer: UIViewControllerRepresentable {
     }
 }
 
-@MainActor final class ServerMediaViewerController: UIViewController {
+@MainActor final class ServerMediaViewerController: UIViewController, NativeAirPlayViewerHost {
+    var onStopAirPlay: (() -> Void)?
+    private var airPlayActive = false
+    func setAirPlayActive(_ active: Bool) { airPlayActive = active; refreshAirPlayStopControl() }
+    func refreshAirPlayStopControl() { NativeMediaViewerStyle.installStopControl(on: self, active: airPlayActive) { [weak self] in self?.stopAirPlay() } }
+    func stopAirPlay() { NotificationCenter.default.post(name: NativeMediaAirPlayActivity.willStop, object: nil); onStopAirPlay?() }
+    func presentAirPlay() {
+        guard let item = data.values[data.selected] else { return }
+        let loading = UIAlertController(title: "Preparing AirPlay…", message: nil, preferredStyle: .alert)
+        let work = Task { @MainActor [weak self] in
+            do {
+                let file = try await MediaExport.original(item)
+                guard !Task.isCancelled else { MediaExport.clean([file]); return }
+                guard let self else { MediaExport.clean([file]); return }
+                loading.dismiss(animated: true) {
+                    MediaAirPlayController.present(sourceItem: AVPlayerItem(url: file), from: self, cleanup: { MediaExport.clean([file]) })
+                }
+            } catch {
+                loading.dismiss(animated: true) { [weak self] in
+                    guard let self, !(error is CancellationError) else { return }
+                    showLibraryMessage(error.localizedDescription, on: self)
+                }
+            }
+        }
+        loading.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in work.cancel() })
+        present(loading, animated: true)
+    }
     let canvas = UIHostingController(rootView: AnyView(EmptyView()))
     let strip = PhotoFilmstrip()
     let dateTitle = ViewerDateTitle()

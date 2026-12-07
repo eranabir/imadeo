@@ -17,6 +17,7 @@ const server=http.createServer(async(req,res)=>{
  const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))};
  if(url.pathname==='/__events')return json(events);
  if(url.pathname==='/__reset'){uploaded.clear();excluded.clear();favorite=false;vault=false;failUpload=false;videoMode=false;return json({ok:true})}
+ if(url.pathname==='/__favorite'){favorite=true;return json({ok:true})}
  if(url.pathname==='/__video'){videoMode=true;return json({ok:true})}
  if(url.pathname==='/__uploaded')return json([...uploaded]);
  if(url.pathname==='/__fail-upload'){failUpload=true;return json({ok:true})}
