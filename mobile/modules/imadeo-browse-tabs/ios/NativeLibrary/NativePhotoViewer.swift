@@ -63,6 +63,7 @@ import AVKit
             self?.pages.view.subviews.compactMap { $0 as? UIScrollView }.forEach { $0.isScrollEnabled = !zoomed }
         }
         page.onVideoActive = { [weak self] in self?.setChromeHidden(false) }
+        page.onVideoChromeHiddenChange = { [weak self] hidden in self?.setChromeHidden(hidden) }
         page.onTap = { [weak self] in
             guard let self else { return }; self.setChromeHidden(!self.chromeHidden)
         }
@@ -154,6 +155,7 @@ import AVKit
     let autoplay: Bool
     var onTap: (() -> Void)?
     var onVideoActive: (() -> Void)?
+    var onVideoChromeHiddenChange: ((Bool) -> Void)?
     var onZoomChanged: ((Bool) -> Void)?
     private var isActive = false
     private let scroll = PhotoZoomScrollView()
@@ -202,6 +204,7 @@ import AVKit
 #endif
                             let player = NativeInlineVideoController(player: playback, allowsRouting: false)
                             player.onExternalPlaybackRequested = { [weak self] in self?.recoverAirPlay(item) }
+                            player.onChromeHiddenChange = { [weak self] hidden in self?.onVideoChromeHiddenChange?(hidden) }
                             player.onExternalPlaybackFailure = { [weak self] in self?.recoverAirPlay(item) }
                             self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
                             player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()

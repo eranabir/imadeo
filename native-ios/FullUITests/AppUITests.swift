@@ -216,29 +216,30 @@ final class AppUITests: XCTestCase {
     }
     private func verifyNativeViewer(_ app: XCUIApplication, checkFullscreen: Bool = false) {
         XCTAssertTrue(app.otherElements["compact-video-player"].firstMatch.waitForExistence(timeout: 10))
+        let system = app.otherElements["native-system-video-player"].firstMatch
+        XCTAssertTrue(system.waitForExistence(timeout: 5))
+        let playPause = system.buttons["Play/Pause"]
         let share = app.buttons["Share original"].firstMatch
+        if !playPause.exists || !playPause.isHittable { system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap() }
         XCTAssertTrue(share.waitForExistence(timeout: 5)); XCTAssertTrue(share.isHittable)
         XCTAssertTrue(app.buttons["Share original"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
         XCTAssertTrue(app.buttons["Details"].firstMatch.isHittable)
-        let system = app.otherElements["native-system-video-player"].firstMatch
-        XCTAssertTrue(system.waitForExistence(timeout: 5))
         XCTAssertTrue(system.isHittable)
         let strip = app.collectionViews["photo-viewer-filmstrip"]
         XCTAssertTrue(strip.exists)
         XCTAssertEqual(system.frame.height, app.frame.height, accuracy: 2, "Video must fill the screen behind the controls")
         XCTAssertEqual(system.frame.width, app.frame.width, accuracy: 2)
-        system.tap()
-        XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 5))
         let elapsed = system.staticTexts["Elapsed Time"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(elapsed.frame.maxY, strip.frame.minY - 4, "The filmstrip must remain below native video controls")
-        let playPause = system.buttons["Play/Pause"]
         if playPause.label == "Play" { playPause.press() }
         let advanced = expectation(for: NSPredicate(format: "label != %@", "0:00 elapsed"), evaluatedWith: elapsed)
         wait(for: [advanced], timeout: 5)
         XCTAssertFalse(app.staticTexts["This video could not be played. Check your connection and try again."].exists)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native AVKit video with reachable viewer exit"; proof.lifetime = .keepAlways; add(proof)
+        if !playPause.exists || !playPause.isHittable { system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap() }
+        XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 5))
         if checkFullscreen {
             let fullscreen = system.buttons["Fullscreen Button"]
             if fullscreen.exists { fullscreen.press(); app.swipeDown() }
@@ -258,6 +259,46 @@ final class AppUITests: XCTestCase {
         let video = grid.cells["imadeo-portrait-video.mp4"].firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 10)); video.press()
         verifyNativeViewer(app)
+    }
+    func testVideoCanvasTapHidesAndRestoresAllViewerChrome() {
+        let app = login()
+        for local in [true, false] {
+            if local {
+                let video = app.collectionViews["device-library-grid"].cells["imadeo-portrait-video.mp4"].firstMatch
+                XCTAssertTrue(video.waitForExistence(timeout: 10)); video.press()
+            } else {
+                fixture("__video"); openServerPhotoLibrary(app)
+                app.buttons["Native video.mp4"].firstMatch.press()
+            }
+            let system = app.otherElements["native-system-video-player"].firstMatch
+            XCTAssertTrue(system.waitForExistence(timeout: 10))
+            let close = app.buttons["Close"].firstMatch
+            let point = system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+            if !system.buttons["Play/Pause"].exists || !system.buttons["Play/Pause"].isHittable { point.tap() }
+            XCTAssertTrue(close.isHittable)
+            let before = system.frame
+            point.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 4), .completed)
+            for label in ["Share original", "Details", "AirPlay"] { let button = app.buttons[label].firstMatch; XCTAssertFalse(button.exists && button.isHittable) }
+            let strip = app.collectionViews["photo-viewer-filmstrip"]
+            XCTAssertFalse(strip.exists && strip.isHittable)
+            XCTAssertFalse(app.otherElements["viewer-date-title"].exists)
+            let hiddenPlay = system.buttons["Play/Pause"]
+            XCTAssertFalse(hiddenPlay.exists && hiddenPlay.isHittable)
+            XCTAssertEqual(system.frame, before)
+            let hidden = XCTAttachment(screenshot: app.screenshot()); hidden.name = local ? "Library video chrome hidden" : "Server video chrome hidden"; hidden.lifetime = .keepAlways; add(hidden)
+            point.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)], timeout: 4), .completed)
+            XCTAssertTrue(app.buttons["Share original"].firstMatch.isHittable)
+            XCTAssertTrue(app.collectionViews["photo-viewer-filmstrip"].isHittable)
+            let restoredPlayer = app.otherElements["native-system-video-player"].firstMatch
+            let restored = XCTAttachment(screenshot: app.screenshot()); restored.name = local ? "Library video chrome restored" : "Server video chrome restored"; restored.lifetime = .keepAlways; add(restored)
+            XCTAssertTrue(restoredPlayer.buttons["Play/Pause"].isHittable, app.debugDescription)
+            restoredPlayer.buttons["Play/Pause"].press()
+            XCTAssertTrue(close.isHittable, "Playback buttons must not toggle viewer chrome")
+            XCTAssertEqual(system.frame, before)
+            close.press()
+        }
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch

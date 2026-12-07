@@ -127,6 +127,7 @@ struct RemoteMediaPage: View {
     let item: Item
     let active: Bool
     var onTap: (() -> Void)?
+    var onVideoChromeHiddenChange: ((Bool) -> Void)?
     @EnvironmentObject var store: AppState
     @State private var image: UIImage?
     @StateObject private var playback = NativePlayback()
@@ -134,7 +135,7 @@ struct RemoteMediaPage: View {
     @State private var retry = 0
     var body: some View { ZStack {
         Color(uiColor: LibraryTheme.viewer)
-        if let player = playback.player { InlineVideo(player: player, onTap: onTap) }
+        if let player = playback.player { InlineVideo(player: player, onChromeHiddenChange: onVideoChromeHiddenChange) }
         else if let image { ZoomImage(image: image, onTap: onTap) }
         else { ProgressView() }
         if let error = error ?? playback.error { VStack { Text(error).foregroundStyle(Color(uiColor: LibraryTheme.text)); Button("Retry") { retry += 1 } }.padding().background(.regularMaterial) }
@@ -165,8 +166,10 @@ struct AssetDetails: View {
 
 struct InlineVideo: UIViewControllerRepresentable {
     let player: AVPlayer
-    var onTap: (() -> Void)?
-    func makeUIViewController(context: Context) -> NativeInlineVideoController { NativeInlineVideoController(player: player, allowsRouting: false) }
-    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.replacePlayer(player) }
+    var onChromeHiddenChange: ((Bool) -> Void)?
+    func makeUIViewController(context: Context) -> NativeInlineVideoController {
+        let view = NativeInlineVideoController(player: player, allowsRouting: false); view.onChromeHiddenChange = onChromeHiddenChange; return view
+    }
+    func updateUIViewController(_ view: NativeInlineVideoController, context: Context) { view.onChromeHiddenChange = onChromeHiddenChange; view.replacePlayer(player) }
     static func dismantleUIViewController(_ view: NativeInlineVideoController, coordinator: ()) { view.stop() }
 }

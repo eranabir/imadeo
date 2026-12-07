@@ -8,8 +8,13 @@ import AVKit
     private(set) var isPresentingFullscreen = false
     private let playback = AVPlayerViewController()
     private let allowsRouting: Bool
+    var onChromeHiddenChange: ((Bool) -> Void)?
     var onExternalPlaybackFailure: (() -> Void)?
     var onExternalPlaybackRequested: (() -> Void)?
+    private var controlsVisibilityTimer: Timer?
+    private var lastControlsHidden: Bool?
+    private var isVisible = false
+    private var pictureInPictureActive = false
     private var itemObservation: NSKeyValueObservation?
     private var shareObservation: NSObjectProtocol?
     private var stopObservation: NSObjectProtocol?
@@ -19,7 +24,7 @@ import AVKit
 #endif
     init(player: AVPlayer, allowsRouting: Bool = true) { self.player = player; self.allowsRouting = allowsRouting; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) }; if let stopObservation { NotificationCenter.default.removeObserver(stopObservation) } }
+    deinit { controlsVisibilityTimer?.invalidate(); if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) }; if let stopObservation { NotificationCenter.default.removeObserver(stopObservation) } }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.accessibilityIdentifier = "compact-video-player"
@@ -42,6 +47,59 @@ import AVKit
             Task { @MainActor [weak self] in self?.stop() }
         }
         configurePlayback()
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        isVisible = true; startObservingControlsVisibility()
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isVisible = false; stopObservingControlsVisibility()
+    }
+    private func startObservingControlsVisibility() {
+        guard isVisible, viewIfLoaded?.window != nil, !isPresentingFullscreen, !pictureInPictureActive else { return }
+        stopObservingControlsVisibility(); lastControlsHidden = nil
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.sampleControlsVisibility() }
+        }
+        controlsVisibilityTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    private func stopObservingControlsVisibility() {
+        controlsVisibilityTimer?.invalidate(); controlsVisibilityTimer = nil
+    }
+    private func sampleControlsVisibility() {
+        guard controlsVisibilityTimer != nil, isVisible, !isPresentingFullscreen, !pictureInPictureActive,
+              playback.isReadyForDisplay, let root = playback.viewIfLoaded, let window = root.window else { return }
+        // AVKit owns its gestures and transient controls. Read only public UIKit
+        // semantics so the surrounding viewer follows the controls actually shown.
+        let hidden = !hasVisibleControl(in: root, window: window)
+        guard lastControlsHidden != hidden else { return }
+        lastControlsHidden = hidden; onChromeHiddenChange?(hidden)
+    }
+    private func hasVisibleControl(in root: UIView, window: UIWindow) -> Bool {
+        var pending = root.subviews
+        while let candidate = pending.popLast() {
+            guard !candidate.isHidden, candidate.alpha > 0.01, candidate.isUserInteractionEnabled else { continue }
+            pending.append(contentsOf: candidate.subviews)
+            let traits = candidate.accessibilityTraits
+            guard candidate is UIControl || (candidate.isAccessibilityElement && (traits.contains(.button) || traits.contains(.adjustable))),
+                  candidate.bounds.width > 0, candidate.bounds.height > 0 else { continue }
+            var ancestor: UIView? = candidate
+            var opacity: CGFloat = 1
+            var visible = true
+            while let view = ancestor {
+                opacity *= view.alpha
+                if view.isHidden || opacity <= 0.01 || !view.isUserInteractionEnabled { visible = false; break }
+                if view === window { break }
+                ancestor = view.superview
+            }
+            guard visible else { continue }
+            let center = candidate.convert(CGPoint(x: candidate.bounds.midX, y: candidate.bounds.midY), to: window)
+            guard window.bounds.contains(center), let hit = window.hitTest(center, with: nil) else { continue }
+            if hit === candidate || hit.isDescendant(of: candidate) { return true }
+        }
+        return false
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -67,6 +125,7 @@ import AVKit
 #endif
     }
     func stop() {
+        stopObservingControlsVisibility()
         player?.pause(); player?.allowsExternalPlayback = false
         player?.replaceCurrentItem(with: nil); playback.player = nil; player = nil
 #if DEBUG
@@ -85,7 +144,7 @@ import AVKit
         guard player !== next else { return }
         player?.pause()
         player = next
-        if isViewLoaded { playback.player = next; configurePlayback() }
+        if isViewLoaded { playback.player = next; configurePlayback(); startObservingControlsVisibility() }
     }
     static func configureAudioSession() {
         do {
@@ -119,14 +178,28 @@ import AVKit
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
         isPresentingFullscreen = true
+        stopObservingControlsVisibility()
         playback.additionalSafeAreaInsets = .zero
         coordinator.animate(alongsideTransition: nil) { [weak self] context in
-            if context.isCancelled { self?.isPresentingFullscreen = false; self?.view.setNeedsLayout() }
+            if context.isCancelled {
+                self?.isPresentingFullscreen = false; self?.view.setNeedsLayout(); self?.startObservingControlsVisibility()
+            }
         }
+    }
+    func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        pictureInPictureActive = true; stopObservingControlsVisibility()
+    }
+    func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        pictureInPictureActive = false; startObservingControlsVisibility()
+    }
+    func playerViewController(_ playerViewController: AVPlayerViewController, failedToStartPictureInPictureWithError error: Error) {
+        pictureInPictureActive = false; startObservingControlsVisibility()
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
         coordinator.animate(alongsideTransition: nil) { [weak self] context in
-            if !context.isCancelled { self?.isPresentingFullscreen = false; self?.view.setNeedsLayout() }
+            if !context.isCancelled {
+                self?.isPresentingFullscreen = false; self?.view.setNeedsLayout(); self?.startObservingControlsVisibility()
+            }
         }
     }
 }

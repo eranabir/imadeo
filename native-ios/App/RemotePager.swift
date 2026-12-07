@@ -105,7 +105,7 @@ struct NativeServerViewer: UIViewControllerRepresentable {
         root.onStopAirPlay = onClose
         if root.contentSelection != selection {
             root.contentSelection = selection
-            root.canvas.rootView = AnyView(NativeRemotePager(data: data, selection: $selection, onTap: { chromeHidden.toggle() }, onVideo: { chromeHidden = false }))
+            root.canvas.rootView = AnyView(NativeRemotePager(data: data, selection: $selection, onTap: { chromeHidden.toggle() }, onVideo: { chromeHidden = false }, onVideoChromeHiddenChange: { chromeHidden = $0 }))
         }
         let key = "\(selection)-\(data.total)-\(data.values[selection]?.id ?? "")-\(data.values[selection]?["isFavorite"].flag == true)-\(date?.timeIntervalSince1970 ?? 0)-\(chromeHidden)"
         guard root.chromeKey != key else { return }
@@ -197,6 +197,7 @@ struct NativeRemotePager: UIViewControllerRepresentable {
     @Binding var selection: Int
     var onTap: () -> Void
     var onVideo: () -> Void
+    var onVideoChromeHiddenChange: (Bool) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIViewController(context: Context) -> UIPageViewController {
         let controller = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
@@ -221,7 +222,7 @@ struct NativeRemotePager: UIViewControllerRepresentable {
         var queued: Int?
         var lastSelection: Int
         init(_ parent: NativeRemotePager) { self.parent = parent; lastSelection = parent.selection }
-        func page(_ index: Int) -> IndexedPage { IndexedPage(index: index, data: parent.data, onTap: parent.onTap) }
+        func page(_ index: Int) -> IndexedPage { IndexedPage(index: index, data: parent.data, onTap: parent.onTap, onVideoChromeHiddenChange: parent.onVideoChromeHiddenChange) }
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { guard let page = controller as? IndexedPage, page.index > 0 else { return nil }; return self.page(page.index - 1) }
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? { guard let page = controller as? IndexedPage, page.index + 1 < parent.data.total else { return nil }; return self.page(page.index + 1) }
         func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
@@ -242,15 +243,16 @@ struct NativeRemotePager: UIViewControllerRepresentable {
 }
 @MainActor final class IndexedPage: UIHostingController<RemoteHostPage> {
     let index: Int
-    init(index: Int, data: RemotePages, onTap: @escaping () -> Void) { self.index = index; super.init(rootView: RemoteHostPage(data: data, index: index, onTap: onTap)); safeAreaRegions = [] }
+    init(index: Int, data: RemotePages, onTap: @escaping () -> Void, onVideoChromeHiddenChange: @escaping (Bool) -> Void) { self.index = index; super.init(rootView: RemoteHostPage(data: data, index: index, onTap: onTap, onVideoChromeHiddenChange: onVideoChromeHiddenChange)); safeAreaRegions = [] }
     @MainActor required dynamic init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 struct RemoteHostPage: View {
     @ObservedObject var data: RemotePages
     let index: Int
     var onTap: () -> Void
+    var onVideoChromeHiddenChange: (Bool) -> Void
     var body: some View { Group {
-        if let item = data.values[index] { RemoteMediaPage(item: item, active: index == data.selected, onTap: onTap).environmentObject(AppState.shared) }
+        if let item = data.values[index] { RemoteMediaPage(item: item, active: index == data.selected, onTap: onTap, onVideoChromeHiddenChange: onVideoChromeHiddenChange).environmentObject(AppState.shared) }
         else if let error = data.errors[index] { VStack { Text(error); Button("Retry") { Task { await data.load(index) } } } }
         else { ProgressView() }
     }.background(Color(uiColor: LibraryTheme.viewer)).task { await data.load(index) } }
