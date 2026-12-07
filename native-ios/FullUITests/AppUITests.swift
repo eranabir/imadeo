@@ -196,6 +196,7 @@ final class AppUITests: XCTestCase {
     }
     func testVideoKeepsExitControlAfterHiddenPhoto() {
         let app = login()
+        setVideoAutoplay(app, enabled: false)
         let grid = app.collectionViews["device-library-grid"]
         for _ in 0..<8 {
             if grid.cells["imadeo-native-video150.mp4"].exists { break }
@@ -213,6 +214,26 @@ final class AppUITests: XCTestCase {
         verifyNativeViewer(app)
         app.buttons["Close"].firstMatch.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
+        setVideoAutoplay(app, enabled: true)
+    }
+    private func setVideoAutoplay(_ app: XCUIApplication, enabled: Bool) {
+        app.buttons["Settings"].firstMatch.press()
+        let toggle = app.switches["Play videos automatically"].firstMatch
+        for _ in 0..<5 {
+            if toggle.exists && toggle.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5)); XCTAssertTrue(toggle.isHittable)
+        let expected = enabled ? "1" : "0"
+        // SwiftUI exposes the full label row as the Switch; activate its trailing thumb.
+        if toggle.value as? String != expected { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 3), .completed)
+        app.buttons["Library"].firstMatch.press()
+        if !enabled {
+            app.terminate(); app.launch()
+            XCTAssertTrue(app.collectionViews["device-library-grid"].waitForExistence(timeout: 10))
+        }
     }
     private func verifyNativeViewer(_ app: XCUIApplication, checkFullscreen: Bool = false) {
         XCTAssertTrue(app.otherElements["compact-video-player"].firstMatch.waitForExistence(timeout: 10))
@@ -223,7 +244,7 @@ final class AppUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         let share = app.buttons["Share original"].firstMatch
         if !playPause.exists || !playPause.isHittable { system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap() }
-        if playPause.label == "Pause" { playPause.press() }
+        XCTAssertTrue(playPause.isHittable)
         XCTAssertTrue(share.waitForExistence(timeout: 5)); XCTAssertTrue(share.isHittable)
         XCTAssertTrue(app.buttons["Share original"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
@@ -234,11 +255,16 @@ final class AppUITests: XCTestCase {
         XCTAssertEqual(system.frame.height, app.frame.height, accuracy: 2, "Video must fill the screen behind the controls")
         XCTAssertEqual(system.frame.width, app.frame.width, accuracy: 2)
         let elapsed = system.staticTexts["Elapsed Time"]
-        XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertLessThanOrEqual(elapsed.frame.maxY, strip.frame.minY - 4, "The filmstrip must remain below native video controls")
-        if playPause.label == "Play" { playPause.press() }
-        let advanced = expectation(for: NSPredicate(format: "label != %@", "0:00 elapsed"), evaluatedWith: elapsed)
+        let pausedTime = elapsed.label
+        // AVKit's Play/Pause button has no label in this layout. Start from the
+        // explicit autoplay-off fixture state instead of inferring its action.
+        playPause.press()
+        let advanced = expectation(for: NSPredicate(format: "exists == true AND label != %@", pausedTime), evaluatedWith: elapsed)
         wait(for: [advanced], timeout: 5)
+        playPause.press()
+        XCTAssertTrue(app.buttons["Share original"].firstMatch.isHittable, "Transport controls must preserve the viewer chrome")
         XCTAssertFalse(app.staticTexts["This video could not be played. Check your connection and try again."].exists)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native AVKit video with reachable viewer exit"; proof.lifetime = .keepAlways; add(proof)
         if !playPause.exists || !playPause.isHittable { system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap() }
@@ -258,10 +284,13 @@ final class AppUITests: XCTestCase {
     }
     func testPortraitVideoUsesFullHeightWithOverlaidControls() {
         let app = login()
+        setVideoAutoplay(app, enabled: false)
         let grid = app.collectionViews["device-library-grid"]
         let video = grid.cells["imadeo-portrait-video.mp4"].firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 10)); video.press()
         verifyNativeViewer(app)
+        app.buttons["Close"].firstMatch.press()
+        setVideoAutoplay(app, enabled: true)
     }
     func testVideoCanvasTapHidesAndRestoresAllViewerChrome() {
         let app = login()
