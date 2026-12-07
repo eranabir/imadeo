@@ -219,8 +219,11 @@ final class AppUITests: XCTestCase {
         let system = app.otherElements["native-system-video-player"].firstMatch
         XCTAssertTrue(system.waitForExistence(timeout: 5))
         let playPause = system.buttons["Play/Pause"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Video ready"), object: app.otherElements["compact-video-player"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         let share = app.buttons["Share original"].firstMatch
         if !playPause.exists || !playPause.isHittable { system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap() }
+        if playPause.label == "Pause" { playPause.press() }
         XCTAssertTrue(share.waitForExistence(timeout: 5)); XCTAssertTrue(share.isHittable)
         XCTAssertTrue(app.buttons["Share original"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
@@ -272,6 +275,8 @@ final class AppUITests: XCTestCase {
             }
             let system = app.otherElements["native-system-video-player"].firstMatch
             XCTAssertTrue(system.waitForExistence(timeout: 10))
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Video ready"), object: app.otherElements["compact-video-player"].firstMatch)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
             let close = app.buttons["Close"].firstMatch
             let point = system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
             if !system.buttons["Play/Pause"].exists || !system.buttons["Play/Pause"].isHittable { point.tap() }

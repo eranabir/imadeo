@@ -28,6 +28,9 @@ import AVKit
     override func viewDidLoad() {
         super.viewDidLoad()
         view.accessibilityIdentifier = "compact-video-player"
+#if DEBUG
+        view.accessibilityValue = "Loading video"
+#endif
         view.backgroundColor = LibraryTheme.viewer
         view.tintColor = LibraryTheme.primary
         playback.delegate = self
@@ -71,6 +74,9 @@ import AVKit
     private func sampleControlsVisibility() {
         guard controlsVisibilityTimer != nil, isVisible, !isPresentingFullscreen, !pictureInPictureActive,
               playback.isReadyForDisplay, let root = playback.viewIfLoaded, let window = root.window else { return }
+#if DEBUG
+        if view.accessibilityValue != "Video ready" { view.accessibilityValue = "Video ready" }
+#endif
         // AVKit owns its gestures and transient controls. Read only public UIKit
         // semantics so the surrounding viewer follows the controls actually shown.
         let hidden = !hasVisibleControl(in: root, window: window)
