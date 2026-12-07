@@ -47,6 +47,18 @@ import AVKit
         XCTAssertFalse(FileManager.default.fileExists(atPath: rendered.url.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: input.path))
     }
+    func testVideoShareOwnsSourceUntilAirPlayFinishes() throws {
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "video", withExtension: "mp4"))
+        let original = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        try FileManager.default.copyItem(at: input, to: original)
+        var sources: SharedAirPlayMovies? = try SharedAirPlayMovies(urls: [original])
+        let copy = try XCTUnwrap(sources?.urls.first)
+        try FileManager.default.removeItem(at: original)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        sources = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: input.path))
+    }
     func testOriginalMovieIsMaterializedBeforeAirPlay() async throws {
         let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "video", withExtension: "mp4"))
         let prepared = try await NativeAirPlayVideo.prepare(AVPlayerItem(url: input))
@@ -62,9 +74,11 @@ import AVKit
     func testPhotoAirPlayProducesPlayableH264Movie() async throws {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80))
         let image = renderer.image { context in UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 80)) }
-        let action = NativePhotoAirPlayActivity()
+        let action = NativeMediaAirPlayActivity()
         XCTAssertTrue(action.canPerform(withActivityItems: [image]))
-        XCTAssertFalse(action.canPerform(withActivityItems: [URL(fileURLWithPath: "/tmp/video.mp4")]))
+        XCTAssertTrue(action.canPerform(withActivityItems: [URL(fileURLWithPath: "/tmp/video.mp4")]))
+        XCTAssertTrue(action.canPerform(withActivityItems: [URL(fileURLWithPath: "/tmp/video.MOV")]))
+        XCTAssertFalse(action.canPerform(withActivityItems: [URL(string: "https://example.com/movie.mp4")!]))
         let file = try await PhotoAirPlayMovie.create(images: [image])
         defer { try? FileManager.default.removeItem(at: file) }
         let movie = AVURLAsset(url: file)

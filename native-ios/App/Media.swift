@@ -58,7 +58,7 @@ struct ShareActivity: UIViewControllerRepresentable {
     let files: [URL]
     func makeCoordinator() -> Coordinator { Coordinator(files: files) }
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: files, applicationActivities: [NativePhotoAirPlayActivity()])
+        let controller = UIActivityViewController(activityItems: files, applicationActivities: [NativeMediaAirPlayActivity()])
         controller.completionWithItemsHandler = { _, _, _, _ in MediaExport.clean(files) }; return controller
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

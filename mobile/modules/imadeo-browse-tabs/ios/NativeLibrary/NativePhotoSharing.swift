@@ -23,7 +23,7 @@ import Photos
                 }
                 try Task.checkCancellation()
                 preparing.dismiss(animated: true) {
-                    let sheet = UIActivityViewController(activityItems: files, applicationActivities: [NativePhotoAirPlayActivity()])
+                    let sheet = UIActivityViewController(activityItems: files, applicationActivities: [NativeMediaAirPlayActivity()])
                     sheet.popoverPresentationController?.sourceView = source ?? controller.view
                     sheet.popoverPresentationController?.sourceRect = (source ?? controller.view).bounds
                     sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: directory) }

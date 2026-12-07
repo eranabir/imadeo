@@ -9,8 +9,10 @@ import AVKit
     private let playback = AVPlayerViewController()
     var onExternalPlaybackFailure: (() -> Void)?
     private var itemObservation: NSKeyValueObservation?
+    private var shareObservation: NSObjectProtocol?
     init(player: AVPlayer) { self.player = player; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    deinit { if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) } }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.accessibilityIdentifier = "compact-video-player"
@@ -26,6 +28,9 @@ import AVKit
         playback.view.frame = view.bounds
         playback.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         playback.didMove(toParent: self)
+        shareObservation = NotificationCenter.default.addObserver(forName: NativeMediaAirPlayActivity.willBegin, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.player?.pause() }
+        }
         configurePlayback()
     }
     func replacePlayer(_ next: AVPlayer) {

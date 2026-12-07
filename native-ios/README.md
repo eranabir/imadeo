@@ -242,3 +242,9 @@ unchanged and removes the temporary stream on dismissal. Library video playback
 now materializes every Photos source as a validated H.264/AAC MP4 before creating
 the player, including sources Photos reports as AirPlay-compatible. Actual TV
 playback still needs physical receiver verification.
+
+Build 154 extends the share-sheet AirPlay action to local and server movie files.
+The action owns source copies until dismissal, prepares H.264/AAC player items,
+keeps the native TV picker visible, and shows AVKit playback controls for videos.
+Starting this AirPlay player pauses the underlying viewer to avoid two competing
+players. Photo sharing retains its existing slideshow presentation.

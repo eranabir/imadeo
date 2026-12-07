@@ -38,7 +38,7 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/auth/vault')return json({isConfigured:true,isUnlocked:vault,unlockedUntil:vault?new Date(Date.now()+600000).toISOString():null});
  if(url.pathname==='/api/auth/vault/unlock'){vault=true;return json({isUnlocked:true,unlockedUntil:new Date(Date.now()+600000).toISOString()})}
  if(url.pathname==='/api/auth/vault/lock'){vault=false;return json({successful:true})}
- if(url.pathname.startsWith('/api/assets/native-1/')&&(url.pathname.endsWith('/video')||url.pathname.endsWith('/original'))&&videoMode){
+ if(url.pathname.startsWith('/api/assets/native-1/')&&(url.pathname.endsWith('/video')||url.pathname.endsWith('/original')||url.pathname.endsWith('/download'))&&videoMode){
   const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range??'');
   const start=range?Number(range[1]):0,end=range&&range[2]?Math.min(Number(range[2]),video.length-1):video.length-1;
   if(start> end||start>=video.length){res.writeHead(416,{'Content-Range':`bytes */${video.length}`});res.end();return}

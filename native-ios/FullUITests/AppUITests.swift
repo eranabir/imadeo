@@ -739,6 +739,38 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Show as list"].exists)
         XCTAssertFalse(app.buttons["Select photos"].exists)
     }
+    func testVideoShareOffersAirPlayAndLoadsNativePlayer() {
+        let app = login()
+        for local in [true, false] {
+            if local {
+                let grid = app.collectionViews["device-library-grid"]
+                let video = grid.cells["imadeo-native-video150.mp4"].firstMatch
+                for _ in 0..<8 { if video.exists { break }; grid.swipeUp() }
+                XCTAssertTrue(video.waitForExistence(timeout: 10)); video.press()
+            } else {
+                fixture("__video"); openServerPhotoLibrary(app)
+                let video = app.buttons["Native video.mp4"].firstMatch
+                XCTAssertTrue(video.waitForExistence(timeout: 10)); video.press()
+            }
+            let share = app.buttons["Share original"].firstMatch
+            XCTAssertTrue(share.waitForExistence(timeout: 10)); share.press()
+            let action = app.cells.matching(NSPredicate(format: "label == %@", "AirPlay")).firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 10))
+            let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = local ? "Local video share with AirPlay" : "Server video share with AirPlay"; sheet.lifetime = .keepAlways; add(sheet)
+            action.press()
+            let player = app.otherElements["video-airplay-playing"]
+            XCTAssertTrue(player.waitForExistence(timeout: 15))
+            let elapsed = player.staticTexts["Elapsed Time"]
+            if !elapsed.exists { player.tap() }
+            XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", "0:00 elapsed"), object: elapsed)], timeout: 5), .completed)
+            XCTAssertTrue(app.buttons["AirPlay"].firstMatch.isHittable)
+            XCTAssertFalse(app.alerts["Unable to AirPlay media"].exists)
+            let playing = XCTAttachment(screenshot: app.screenshot()); playing.name = local ? "Local shared video AirPlay player" : "Server shared video AirPlay player"; playing.lifetime = .keepAlways; add(playing)
+            app.buttons["Done"].firstMatch.press()
+            XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Close"].firstMatch.press()
+        }
+    }
     func testPhotoShareOffersAirPlayAndLoadsNativePlayer() {
         let app = login()
         for local in [true, false] {
@@ -756,7 +788,7 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["AirPlay"].firstMatch.waitForExistence(timeout: 10))
             XCTAssertTrue(app.otherElements["photo-airplay-playing"].waitForExistence(timeout: 10))
-            XCTAssertFalse(app.alerts["Unable to AirPlay photo"].exists)
+            XCTAssertFalse(app.alerts["Unable to AirPlay media"].exists)
             let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = local ? "Local photo AirPlay player" : "Server photo AirPlay player"; proof.lifetime = .keepAlways; add(proof)
             app.buttons["Done"].firstMatch.press()
             XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Close"].firstMatch.press()

@@ -4,20 +4,35 @@ import AVKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/** A public share action streams still photos using AVKit's video AirPlay route. */
-@MainActor final class NativePhotoAirPlayActivity: UIActivity {
+/** A public share action routes photos and movies through AVKit. */
+@MainActor final class NativeMediaAirPlayActivity: UIActivity {
+    static let willBegin = Notification.Name("ImadeoMediaAirPlayWillBegin")
     private var images: [UIImage] = []
+    private var movies: SharedAirPlayMovies?
+    private var preparationError: Error?
     override var activityType: UIActivity.ActivityType? { UIActivity.ActivityType("app.imadeo.photo-airplay") }
     override var activityTitle: String? { "AirPlay" }
     override var activityImage: UIImage? { UIImage(systemName: "airplay.video") }
     override class var activityCategory: UIActivity.Category { .action }
     override func canPerform(withActivityItems items: [Any]) -> Bool {
-        items.contains { $0 is UIImage || ($0 as? URL).map(Self.isImage) == true }
+        let photos = items.contains { $0 is UIImage || ($0 as? URL).map(Self.isImage) == true }
+        let videos = items.contains { ($0 as? URL).map(Self.isMovie) == true }
+        return photos != videos
     }
     private static func isImage(_ url: URL) -> Bool {
         url.isFileURL && UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
     }
+    private static func isMovie(_ url: URL) -> Bool {
+        url.isFileURL && UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
+    }
     override func prepare(withActivityItems items: [Any]) {
+        NotificationCenter.default.post(name: Self.willBegin, object: nil)
+        movies = nil; preparationError = nil
+        let urls = items.compactMap { $0 as? URL }.filter(Self.isMovie)
+        if !urls.isEmpty {
+            do { movies = try SharedAirPlayMovies(urls: urls) }
+            catch { preparationError = error }
+        }
         images = items.compactMap { item in
             if let image = item as? UIImage { return image }
             guard let url = item as? URL, Self.isImage(url), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -26,7 +41,7 @@ import UniformTypeIdentifiers
         }
     }
     override var activityViewController: UIViewController? {
-        let viewer = PhotoAirPlayController(images: images)
+        let viewer = MediaAirPlayController(images: images, movies: movies, preparationError: preparationError)
         viewer.onFinish = { [weak self] in self?.activityDidFinish(true) }
         let navigation = UINavigationController(rootViewController: viewer)
         navigation.overrideUserInterfaceStyle = .dark; navigation.view.tintColor = LibraryTheme.text
@@ -35,15 +50,21 @@ import UniformTypeIdentifiers
     }
 }
 
-@MainActor private final class PhotoAirPlayController: UIViewController {
+@MainActor private final class MediaAirPlayController: UIViewController {
     private let images: [UIImage]
+    private let movies: SharedAirPlayMovies?
+    private let preparationError: Error?
+    private var preparedMovies: [NativeAirPlayVideo] = []
     private let playerController = AVPlayerViewController()
     private var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
     private var file: URL?
     private var preparation: Task<Void, Never>?
     var onFinish: (() -> Void)?
-    init(images: [UIImage]) { self.images = images; super.init(nibName: nil, bundle: nil) }
+    init(images: [UIImage], movies: SharedAirPlayMovies?, preparationError: Error?) {
+        self.images = images; self.movies = movies; self.preparationError = preparationError
+        super.init(nibName: nil, bundle: nil)
+    }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { preparation?.cancel(); if let file { try? FileManager.default.removeItem(at: file) } }
     override func viewDidLoad() {
@@ -56,23 +77,33 @@ import UniformTypeIdentifiers
         navigationItem.leftBarButtonItem = done
         navigationItem.rightBarButtonItem = UIBarButtonItem(customView: route)
         NativeMediaViewerStyle.installCanvas(playerController, in: self)
-        playerController.allowsPictureInPicturePlayback = false; playerController.showsPlaybackControls = false
+        playerController.allowsPictureInPicturePlayback = false; playerController.showsPlaybackControls = movies != nil
         let spinner = UIActivityIndicatorView(style: .large); spinner.center = view.center; spinner.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; view.addSubview(spinner); spinner.startAnimating()
         preparation = Task { [weak self] in
             guard let self else { return }
             do {
-                let file = try await PhotoAirPlayMovie.create(images: images)
-                guard !Task.isCancelled else { try? FileManager.default.removeItem(at: file); return }
-                self.file = file
+                if let preparationError { throw preparationError }
                 NativeInlineVideoController.configureAudioSession()
                 let player = AVQueuePlayer(); player.allowsExternalPlayback = true; player.usesExternalPlaybackWhileExternalScreenIsActive = true
-                self.player = player; looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+                self.player = player
+                if let movies {
+                    for url in movies.urls {
+                        let prepared = try await NativeAirPlayVideo.prepare(AVPlayerItem(url: url))
+                        try Task.checkCancellation()
+                        preparedMovies.append(prepared); player.insert(prepared.item, after: nil)
+                    }
+                } else {
+                    let file = try await PhotoAirPlayMovie.create(images: images)
+                    guard !Task.isCancelled else { try? FileManager.default.removeItem(at: file); return }
+                    self.file = file
+                    looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+                }
                 playerController.player = player; player.play(); spinner.removeFromSuperview()
-                playerController.view.accessibilityIdentifier = "photo-airplay-playing"
+                playerController.view.accessibilityIdentifier = movies == nil ? "photo-airplay-playing" : "video-airplay-playing"
             } catch {
                 spinner.removeFromSuperview()
                 guard !Task.isCancelled else { return }
-                let alert = UIAlertController(title: "Unable to AirPlay photo", message: error.localizedDescription, preferredStyle: .alert)
+                let alert = UIAlertController(title: "Unable to AirPlay media", message: error.localizedDescription, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in self?.onFinish?() }); present(alert, animated: true)
             }
         }
@@ -80,9 +111,27 @@ import UniformTypeIdentifiers
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         guard isBeingDismissed || navigationController?.isBeingDismissed == true else { return }
-        preparation?.cancel(); player?.pause(); looper?.disableLooping(); playerController.player = nil; player?.removeAllItems()
+        preparation?.cancel(); player?.pause(); looper?.disableLooping(); playerController.player = nil; player?.removeAllItems(); preparedMovies.removeAll()
         if let file { try? FileManager.default.removeItem(at: file); self.file = nil }
     }
+}
+
+/** Own source copies while the share sheet cleans up its exported originals. */
+final class SharedAirPlayMovies {
+    let urls: [URL]
+    private let directory: URL
+    init(urls: [URL]) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("imadeo-airplay-source-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            self.urls = try urls.enumerated().map { index, source in
+                let destination = directory.appendingPathComponent("\(index).\(source.pathExtension)")
+                try FileManager.default.copyItem(at: source, to: destination); return destination
+            }
+            self.directory = directory
+        } catch { try? FileManager.default.removeItem(at: directory); throw error }
+    }
+    deinit { try? FileManager.default.removeItem(at: directory) }
 }
 
 /** Fit every image, including portrait photos, in a standard AirPlay-compatible H.264 canvas. */
