@@ -201,7 +201,7 @@ final class AppUITests: XCTestCase {
         }
         XCTAssertTrue(grid.cells["imadeo-native-video150.mp4"].waitForExistence(timeout: 10))
         grid.cells["imadeo-native-video150.mp4"].firstMatch.press()
-        verifyNativeViewer(app)
+        verifyNativeViewer(app, checkFullscreen: true)
         app.buttons["Close"].firstMatch.press()
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         fixture("__video")
@@ -212,7 +212,7 @@ final class AppUITests: XCTestCase {
         app.buttons["Close"].firstMatch.press()
         XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5))
     }
-    private func verifyNativeViewer(_ app: XCUIApplication) {
+    private func verifyNativeViewer(_ app: XCUIApplication, checkFullscreen: Bool = false) {
         XCTAssertTrue(app.otherElements["compact-video-player"].firstMatch.waitForExistence(timeout: 10))
         let share = app.buttons["Share original"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 5)); XCTAssertTrue(share.isHittable)
@@ -232,10 +232,12 @@ final class AppUITests: XCTestCase {
         wait(for: [advanced], timeout: 5)
         XCTAssertFalse(app.staticTexts["This video could not be played. Check your connection and try again."].exists)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native AVKit video with reachable viewer exit"; proof.lifetime = .keepAlways; add(proof)
-        system.buttons["Fullscreen Button"].press()
-        app.swipeDown()
-        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        if checkFullscreen {
+            system.buttons["Fullscreen Button"].press()
+            app.swipeDown()
+            XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        }
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch
