@@ -97,6 +97,10 @@ xcodegen generate --spec native-ios/project.yml
 node native-ios/TestSupport/server.mjs
 # In another terminal, seed a simulator with a test image and grant QA Photos access:
 xcrun simctl addmedia booted mobile/assets/icon.png
+# The video UI test uses an identifiable, recent synthetic movie:
+ffmpeg -y -i native-ios/TestSupport/video.mp4 -c copy \
+  -metadata creation_time=2027-01-01T00:00:00Z /tmp/imadeo-native-video150.mp4
+xcrun simctl addmedia booted /tmp/imadeo-native-video150.mp4
 xcrun simctl privacy booted grant photos app.imadeo.mobile.nativeqa
 xcodebuild -project native-ios/Imadeo.xcodeproj -scheme Imadeo \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' \
@@ -118,6 +122,14 @@ animation FPS, a 22,680-item physical PhotoKit benchmark, live-NAS backup succes
 or every permission/background/interruption scenario on a phone.
 
 ## TestFlight release
+
+Build 150 uses the system AVKit player and enables Audio/AirPlay background
+playback. Photos compositions are rendered to temporary H.264 MP4 files before
+handoff; unsupported external playback retries once with a rendered movie.
+Temporary movies are removed when their viewer closes. Selection actions use
+one top-level menu, retain Share with people, and remove Archive, Rotate and
+the duplicate original-sharing entry. Favorites and folder/album move/copy
+requests have end-to-end fixture coverage. Physical TV playback needs a retest.
 
 Build 143 aligns Devices and Places with the gallery: shared thumbnail cards,
 compact list rows, themed empty covers, and the same grid/list preference as
@@ -181,10 +193,11 @@ only the latest requested destination. Remote page requests are coalesced too.
 Glass action groups are retained between photos rather than reconstructed.
 The media canvas remains fixed when controls fade in or out.
 
-Video uses `NativeInlineVideoController` with an AVPlayerLayer and native glass
-play/pause, seeking, time, mute, AirPlay and full-screen actions. Inline playback
-controls stay outside the app header/filmstrip, so toggling them cannot cover the
-viewer exit. Full-screen playback uses the system AVPlayerViewController.
+Video uses `NativeInlineVideoController` as a containing controller for Apple's
+AVPlayerViewController. AVKit owns play/pause, seeking, time, volume, AirPlay and
+full-screen transitions. Its bounds stay outside the app header and filmstrip so
+the viewer exit remains reachable. Entering full screen keeps the player alive
+and does not pause it when the inline presenting view disappears.
 
 Settings and Account follow Triplogy's scrollable section-card composition:
 12-point page padding and inner gaps, 16-point card gaps/padding, fixed icon

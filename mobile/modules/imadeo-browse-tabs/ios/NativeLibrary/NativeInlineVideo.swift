@@ -2,104 +2,66 @@
 import UIKit
 import AVKit
 
-/** Inline playback never installs AVKit's full-screen control overlay over the viewer's exit. */
-@MainActor final class NativeInlineVideoController: UIViewController {
+/** AVKit owns video routing, playback controls and full-screen transitions. */
+@MainActor final class NativeInlineVideoController: UIViewController, AVPlayerViewControllerDelegate {
     private(set) var player: AVPlayer?
-    private let surface = VideoLayerView()
-    private let controls = UIVisualEffectView()
-    private let play = UIButton(type: .system)
-    private let mute = UIButton(type: .system)
-    private let progress = UISlider()
-    private let time = UILabel()
-    private var observer: Any?
-    private var rate: NSKeyValueObservation?
+    private(set) var isPresentingFullscreen = false
+    private let playback = AVPlayerViewController()
+    var onExternalPlaybackFailure: (() -> Void)?
+    private var itemObservation: NSKeyValueObservation?
     init(player: AVPlayer) { self.player = player; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { if let observer { player?.removeTimeObserver(observer) } }
     override func viewDidLoad() {
-        super.viewDidLoad(); view.accessibilityIdentifier = "compact-video-player"; view.backgroundColor = LibraryTheme.viewer; view.tintColor = LibraryTheme.primary
-        surface.isAccessibilityElement = true; surface.accessibilityIdentifier = "inline-video-surface"; surface.accessibilityLabel = "Video"; surface.accessibilityTraits = .image
-        view.addSubview(surface); surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]; surface.frame = view.bounds
-        if #available(iOS 26, *) { controls.effect = UIGlassEffect(style: .regular) } else { controls.effect = UIBlurEffect(style: .systemUltraThinMaterialDark) }
-        controls.layer.cornerRadius = LibraryTheme.radiusXl; controls.clipsToBounds = true
-        let route = AVRoutePickerView(); route.tintColor = LibraryTheme.text; route.activeTintColor = LibraryTheme.primary; route.accessibilityLabel = "AirPlay video"; route.prioritizesVideoDevices = true
-        let expand = UIButton(type: .system); expand.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal); expand.accessibilityLabel = "Full-screen video"
-        expand.addAction(UIAction { [weak self] _ in self?.expand() }, for: .touchUpInside)
-        play.addAction(UIAction { [weak self] _ in guard let self, let player = self.player else { return }; if player.rate > 0 { player.pause() } else {
-            if let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0, player.currentTime().seconds >= duration - 0.05 { player.seek(to: .zero) }
-            player.play()
-        }; self.refresh() }, for: .touchUpInside)
-        mute.addAction(UIAction { [weak self] _ in guard let self, let player = self.player else { return }; player.isMuted.toggle(); self.refresh() }, for: .touchUpInside)
-        progress.accessibilityLabel = "Video position"; progress.minimumValue = 0; progress.maximumValue = 1
-        progress.addAction(UIAction { [weak self] _ in guard let self, let duration = self.player?.currentItem?.duration.seconds, duration.isFinite, duration > 0 else { return }; self.player?.seek(to: CMTime(seconds: Double(self.progress.value) * duration, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }, for: .valueChanged)
-        time.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); time.textColor = LibraryTheme.text; time.textAlignment = .center
-        let backward = UIButton(type: .system), forward = UIButton(type: .system)
-        for (button, seconds, symbol, label) in [(backward, -10.0, "gobackward.10", "Skip backward 10 seconds"), (forward, 10.0, "goforward.10", "Skip forward 10 seconds")] {
-            button.setImage(UIImage(systemName: symbol), for: .normal); button.accessibilityLabel = label
-            button.addAction(UIAction { [weak self] _ in self?.skip(seconds) }, for: .touchUpInside)
-        }
-        let timeline = UIStackView(arrangedSubviews: [progress, time]); timeline.alignment = .center; timeline.spacing = 8
-        let actions = UIStackView(arrangedSubviews: [backward, play, forward, mute, route, expand]); actions.alignment = .center; actions.distribution = .equalSpacing
-        let row = UIStackView(arrangedSubviews: [timeline, actions]); row.axis = .vertical; row.spacing = 4
-        controls.accessibilityIdentifier = "video-playback-controls"
-        [backward, play, forward, mute, expand].forEach { $0.tintColor = LibraryTheme.text }
-        [backward, play, forward, mute, route, expand].forEach { $0.widthAnchor.constraint(equalToConstant: 44).isActive = true; $0.heightAnchor.constraint(equalToConstant: 44).isActive = true }
-        controls.contentView.addSubview(row); view.addSubview(controls)
-        controls.translatesAutoresizingMaskIntoConstraints = false; row.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            controls.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), controls.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), controls.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
-            row.leadingAnchor.constraint(equalTo: controls.contentView.leadingAnchor, constant: 12), row.trailingAnchor.constraint(equalTo: controls.contentView.trailingAnchor, constant: -12), row.topAnchor.constraint(equalTo: controls.contentView.topAnchor, constant: 4), row.bottomAnchor.constraint(equalTo: controls.contentView.bottomAnchor, constant: -4), time.widthAnchor.constraint(equalToConstant: 40)
-        ])
-        observePlayer()
+        super.viewDidLoad()
+        view.accessibilityIdentifier = "compact-video-player"
+        view.backgroundColor = LibraryTheme.viewer
+        view.tintColor = LibraryTheme.primary
+        playback.delegate = self
+        playback.player = player
+        playback.videoGravity = .resizeAspect
+        playback.allowsPictureInPicturePlayback = true
+        playback.view.accessibilityIdentifier = "native-system-video-player"
+        addChild(playback)
+        view.addSubview(playback.view)
+        playback.view.frame = view.bounds
+        playback.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        playback.didMove(toParent: self)
+        configurePlayback()
     }
     func replacePlayer(_ next: AVPlayer) {
         guard player !== next else { return }
-        if let observer { player?.removeTimeObserver(observer); self.observer = nil }
-        rate = nil; player?.pause(); player = next
-        if isViewLoaded { observePlayer() }
+        player?.pause()
+        player = next
+        if isViewLoaded { playback.player = next; configurePlayback() }
     }
-    private func skip(_ seconds: Double) {
-        guard let player, let duration = player.currentItem?.duration.seconds,
-              let target = Self.seekTarget(current: player.currentTime().seconds, duration: duration, offset: seconds) else { return }
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    }
-    static func seekTarget(current: Double, duration: Double, offset: Double) -> Double? {
-        guard current.isFinite, duration.isFinite, duration > 0, offset.isFinite else { return nil }
-        return min(duration, max(0, current + offset))
-    }
-    private func observePlayer() {
+    private func configurePlayback() {
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .playback || session.mode != .moviePlayback {
+                try session.setCategory(.playback, mode: .moviePlayback)
+            }
+            try session.setActive(true)
         } catch { NSLog("Could not configure video audio session: %@", error.localizedDescription) }
         player?.allowsExternalPlayback = true
-        // AirPlay may already be in screen mode. Explicitly let video take over
-        // that display instead of leaving only the audio on its external route.
         player?.usesExternalPlaybackWhileExternalScreenIsActive = true
-        surface.videoLayer.player = player; surface.videoLayer.videoGravity = .resizeAspect
-        observer = player?.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] _ in Task { @MainActor in self?.refresh() } }
-        rate = player?.observe(\.rate, options: [.initial, .new]) { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
-        refresh()
+        itemObservation = player?.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .failed, NativeAirPlayVideo.isExternalPlaybackFailure(item.error) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.player?.currentItem === item else { return }
+                self.onExternalPlaybackFailure?()
+            }
+        }
     }
-    private func refresh() {
-        guard let player else { return }
-        play.setImage(UIImage(systemName: player.rate > 0 ? "pause.fill" : "play.fill"), for: .normal); play.accessibilityLabel = player.rate > 0 ? "Pause video" : "Play video"
-        mute.setImage(UIImage(systemName: player.isMuted ? "speaker.slash" : "speaker.wave.2"), for: .normal); mute.accessibilityLabel = player.isMuted ? "Unmute video" : "Mute video"
-        let current = max(0, player.currentTime().seconds), duration = player.currentItem?.duration.seconds ?? 0
-        progress.isEnabled = duration.isFinite && duration > 0
-        if !progress.isTracking, progress.isEnabled { progress.value = Float(current / duration) }
-        if current.isFinite { time.text = String(format: "%d:%02d", Int(current) / 60, Int(current) % 60) }
+    func playerViewController(_ playerViewController: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+        isPresentingFullscreen = true
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            if context.isCancelled { self?.isPresentingFullscreen = false }
+        }
     }
-    private func expand() {
-        guard let player else { return }
-        let resume = player.rate > 0
-        let full = AVPlayerViewController(); full.player = player; full.modalPresentationStyle = .fullScreen
-        full.allowsPictureInPicturePlayback = true
-        present(full, animated: true) { if resume { player.play() } }
+    func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            if !context.isCancelled { self?.isPresentingFullscreen = false }
+        }
     }
-}
-private final class VideoLayerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 #endif

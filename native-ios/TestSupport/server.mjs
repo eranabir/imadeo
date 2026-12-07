@@ -38,7 +38,12 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/auth/vault')return json({isConfigured:true,isUnlocked:vault,unlockedUntil:vault?new Date(Date.now()+600000).toISOString():null});
  if(url.pathname==='/api/auth/vault/unlock'){vault=true;return json({isUnlocked:true,unlockedUntil:new Date(Date.now()+600000).toISOString()})}
  if(url.pathname==='/api/auth/vault/lock'){vault=false;return json({successful:true})}
- if(url.pathname.startsWith('/api/assets/native-1/')&&(url.pathname.endsWith('/video')||url.pathname.endsWith('/original'))&&videoMode){res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':video.length});res.end(video);return}
+ if(url.pathname.startsWith('/api/assets/native-1/')&&(url.pathname.endsWith('/video')||url.pathname.endsWith('/original'))&&videoMode){
+  const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range??'');
+  const start=range?Number(range[1]):0,end=range&&range[2]?Math.min(Number(range[2]),video.length-1):video.length-1;
+  if(start> end||start>=video.length){res.writeHead(416,{'Content-Range':`bytes */${video.length}`});res.end();return}
+  res.writeHead(range?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(range?{'Content-Range':`bytes ${start}-${end}/${video.length}`}:{})});res.end(req.method==='HEAD'?undefined:video.subarray(start,end+1));return
+ }
  if(url.pathname.endsWith('/thumbnail')||url.pathname.endsWith('/thumbnail.jpg')||url.pathname.endsWith('/original')||url.pathname.endsWith('/download')){res.writeHead(200,{'Content-Type':'image/png'});res.end(url.pathname.includes('native-0/') ? landscape : url.pathname.includes('native-1/') ? portrait : image);return}
  if(url.pathname==='/api/assets/backed-up')return json([...uploaded]);
  if(url.pathname==='/api/assets/backup-exclusions')return json([...excluded]);

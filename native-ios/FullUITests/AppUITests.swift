@@ -141,16 +141,71 @@ final class AppUITests: XCTestCase {
         }.resume()
         wait(for: [uploaded], timeout: 5)
     }
+    func testSelectedPhotoMenuExecutesFavoritesAndDestinationActions() {
+        let app = login()
+        openServerPhotoLibrary(app)
+        let baseline = fixtureEvents().count
+        func openActions() {
+            let photo = app.buttons["media-native-0"]
+            XCTAssertTrue(photo.waitForExistence(timeout: 10))
+            photo.press(forDuration: 0.7)
+            XCTAssertTrue(app.buttons["Photo actions"].waitForExistence(timeout: 5))
+            app.buttons["Photo actions"].press()
+        }
+        openActions()
+        XCTAssertEqual(app.buttons.matching(identifier: "Move to folder").count, 1)
+        for title in ["Archive", "Share originals", "Rotate", "Move to Trash"] { XCTAssertFalse(app.buttons[title].exists) }
+        for title in ["Share with people", "Rename", "Delete"] { XCTAssertTrue(app.buttons[title].exists) }
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Clean selected photo actions"; proof.lifetime = .keepAlways; add(proof)
+        app.buttons["Add to Favorites"].press()
+        XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
+        openActions()
+        XCTAssertTrue(app.buttons["Remove from Favorites"].exists)
+        app.buttons["Move to folder"].press()
+        XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
+        app.buttons["Native folder"].press(); app.buttons["Choose"].press()
+        XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
+        for action in ["Move to album", "Copy to album"] {
+            openActions(); app.buttons[action].press()
+            XCTAssertTrue(app.buttons["Native album"].waitForExistence(timeout: 5))
+            app.buttons["Native album"].press(); app.buttons["Choose"].press()
+            XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
+        }
+        let writes = Array(fixtureEvents().dropFirst(baseline)).filter { $0["method"] as? String == "PUT" }
+        let favorite = writes.first { $0["path"] as? String == "/api/assets/bulk" }
+        XCTAssertEqual((favorite?["body"] as? [String: Any])?["isFavorite"] as? Bool, true)
+        XCTAssertEqual((favorite?["body"] as? [String: Any])?["ids"] as? [String], ["native-0"])
+        let folder = writes.first { $0["path"] as? String == "/api/folders/folder-a/assets" }
+        XCTAssertEqual((folder?["body"] as? [String: Any])?["assetIds"] as? [String], ["native-0"])
+        let albums = writes.filter { $0["path"] as? String == "/api/albums/album-a/assets" }
+        XCTAssertEqual(albums.count, 2)
+        XCTAssertEqual(albums.compactMap { ($0["body"] as? [String: Any])?["removeFromFolder"] as? Bool }, [true, false])
+        XCTAssertTrue(albums.allSatisfy { ($0["body"] as? [String: Any])?["assetIds"] as? [String] == ["native-0"] })
+    }
+    private func fixtureEvents() -> [[String: Any]] {
+        let finished = expectation(description: "Read fixture requests")
+        var events: [[String: Any]] = []
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/__events")!) { data, _, _ in
+            events = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) ?? []
+            finished.fulfill()
+        }.resume()
+        wait(for: [finished], timeout: 5)
+        return events
+    }
     func testVideoKeepsExitControlAfterHiddenPhoto() {
         let app = login()
         let grid = app.collectionViews["device-library-grid"]
-        XCTAssertTrue(grid.cells["video.mp4"].waitForExistence(timeout: 10))
-        grid.cells["video.mp4"].firstMatch.press()
+        for _ in 0..<8 {
+            if grid.cells["imadeo-native-video150.mp4"].exists { break }
+            grid.swipeUp()
+        }
+        XCTAssertTrue(grid.cells["imadeo-native-video150.mp4"].waitForExistence(timeout: 10))
+        grid.cells["imadeo-native-video150.mp4"].firstMatch.press()
         verifyNativeViewer(app)
         app.buttons["Close"].firstMatch.press()
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         fixture("__video")
-        app.buttons["Browse"].firstMatch.press()
+        openServerPhotoLibrary(app)
         XCTAssertTrue(app.buttons["Native video.mp4"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Native video.mp4"].firstMatch.press()
         verifyNativeViewer(app)
@@ -164,13 +219,25 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Share original"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
         XCTAssertTrue(app.buttons["Details"].firstMatch.isHittable)
-        let backward = app.buttons["Skip backward 10 seconds"].firstMatch
-        let forward = app.buttons["Skip forward 10 seconds"].firstMatch
-        XCTAssertTrue(backward.isHittable); XCTAssertTrue(forward.isHittable)
-        backward.press(); forward.press()
-        XCTAssertTrue(app.sliders["Video position"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["Full-screen video"].firstMatch.isHittable)
-        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Compact video bar with native viewer actions"; proof.lifetime = .keepAlways; add(proof)
+        let system = app.otherElements["native-system-video-player"].firstMatch
+        XCTAssertTrue(system.waitForExistence(timeout: 5))
+        XCTAssertTrue(system.isHittable)
+        system.tap()
+        XCTAssertTrue(system.buttons["AirPlay"].waitForExistence(timeout: 5))
+        let elapsed = system.staticTexts["Elapsed Time"]
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        let playPause = system.buttons["Play/Pause"]
+        if playPause.label == "Play" { playPause.press() }
+        let advanced = expectation(for: NSPredicate(format: "label != %@", "0:00 elapsed"), evaluatedWith: elapsed)
+        wait(for: [advanced], timeout: 5)
+        XCTAssertFalse(app.staticTexts["This video could not be played. Check your connection and try again."].exists)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native AVKit video with reachable viewer exit"; proof.lifetime = .keepAlways; add(proof)
+        system.buttons["Fullscreen Button"].press()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.press()
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch

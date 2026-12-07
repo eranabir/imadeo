@@ -130,8 +130,10 @@ struct GalleryView: View {
                     }.frame(width: headerWidth).buttonStyle(.plain).foregroundStyle(Color(uiColor: LibraryTheme.text))
                 }
                 }
-                ToolbarItem(placement: .primaryAction) { Menu {
-                    if selecting && !selected.isEmpty { AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID); Divider() }
+                ToolbarItem(placement: .primaryAction) {
+                    if selecting && !selected.isEmpty {
+                        AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID, additionalActions: controls.selected.isEmpty ? nil : AnyView(Button("Delete selected folders and albums", systemImage: "trash", role: .destructive) { controls.confirm = true }))
+                    } else { Menu {
                     if selecting && !controls.selected.isEmpty {
                         Button("Move selected folders and albums to Trash", systemImage: "trash", role: .destructive) { controls.confirm = true }
                         Divider()
@@ -151,6 +153,7 @@ struct GalleryView: View {
                     if let additionalOptions { Divider(); additionalOptions }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(additionalOptions == nil && containerNodes.isEmpty && leadingContent == nil ? "Photo options" : "Options")
+                    }
                 }
             }
             .refreshable { await load(reset: true); await onRefresh?() }.task(id: identity) { await load(reset: true) }
@@ -214,6 +217,7 @@ struct AssetActions: View {
     let items: [Item]
     var subjectID: String?
     var viewer = false
+    var additionalActions: AnyView?
     @State private var panel: AssetPanel?
     @State private var copy = false
     @State private var trash = false
@@ -223,29 +227,27 @@ struct AssetActions: View {
     var body: some View {
         Menu {
             Button(items.allSatisfy { $0["isFavorite"].flag } ? "Remove from Favorites" : "Add to Favorites", systemImage: "heart") { bulk(["isFavorite": .bool(!items.allSatisfy { $0["isFavorite"].flag })]) }
-            Button(items.allSatisfy { $0["visibility"].text == "ARCHIVE" } ? "Unarchive" : "Archive", systemImage: "archivebox") { bulk(["visibility": .string(items.allSatisfy { $0["visibility"].text == "ARCHIVE" } ? "TIMELINE" : "ARCHIVE")]) }
             Button("Move to folder", systemImage: "folder") { panel = .folder }
-            Button("Move to album") { copy = false; panel = .album }
-            Button("Copy to album") { copy = true; panel = .album }
+            Button("Move to album", systemImage: "rectangle.stack") { copy = false; panel = .album }
+            Button("Copy to album", systemImage: "plus.rectangle.on.rectangle") { copy = true; panel = .album }
             Button("Share with people", systemImage: "person.2") { panel = .share }
             Button("Assign person or pet", systemImage: "person.crop.circle") { panel = .subject }
-            Button("Share originals", systemImage: "square.and.arrow.up") { export(save: false) }
             Button("Save originals to Photos", systemImage: "square.and.arrow.down") { export(save: true) }
             Button(items.allSatisfy { $0["visibility"].text == "LOCKED" } ? "Unlock" : "Lock", systemImage: "lock") {
                 if store.vaultUnlocked { lockAssets() } else { panel = .vault }
             }
             if items.count == 1 {
-                Button("Rename") { panel = .rename }
-                Button("Rotate", systemImage: "rotate.right") { store.run { _ = try await store.api.json("/assets/\(items[0].id)", method: "PUT", fields: ["rotation": .number(Double((items[0]["rotation"].count + 90) % 360))]); store.libraryChanged() } }
+                Button("Rename", systemImage: "pencil") { panel = .rename }
                 Button("Details", systemImage: "info.circle") { panel = .details }
             }
             if let subjectID { Button("Move selected detections to another subject") { panel = .subject }; Button("Detach from this subject") { store.run {
                 let faces = items.flatMap { $0["faces"].items.map { $0["id"].text } }
                 _ = try await store.api.json("/people-and-pets/\(subjectID)/detach", method: "POST", fields: ["faceIds": .strings(faces)]); store.libraryChanged()
             } } }
-            Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = true }
+            if let additionalActions { additionalActions }
+            Button("Delete", systemImage: "trash", role: .destructive) { trash = true }
         } label: { Label(exporting ? "Preparing originals…" : "Photo actions", systemImage: viewer ? "ellipsis" : "ellipsis.circle") }.disabled(items.isEmpty || exporting)
-        .confirmationDialog("Move \(items.count) items to Trash?", isPresented: $trash) { Button("Move to Trash", role: .destructive) { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": ids]); store.libraryChanged() } } } message: { Text("They can be recovered for 30 days.") }
+        .confirmationDialog("Delete \(items.count) items?", isPresented: $trash) { Button("Delete", role: .destructive) { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": ids]); store.libraryChanged() } } } message: { Text("They can be recovered for 30 days.") }
         .sheet(item: $panel) { kind in sheet(kind) }
         .sheet(item: $activity, onDismiss: { if let activity { MediaExport.clean(activity.files) }; activity = nil }) { ShareActivity(files: $0.files) }
     }

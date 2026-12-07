@@ -182,10 +182,13 @@ import AVKit
     private var request: PHImageRequestID = PHInvalidImageRequestID
     private let manager = PHImageManager.default()
     private var video: NativeInlineVideoController?
+    private var preparedVideo: NativeAirPlayVideo?
+    private var videoTask: Task<Void, Never>?
+    private var attemptedAirPlayRecovery = false
     private var requestedSize = CGSize.zero
     init(asset: PHAsset, index: Int, autoplay: Bool) { self.asset = asset; self.index = index; self.autoplay = autoplay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { if request != PHInvalidImageRequestID { manager.cancelImageRequest(request) } }
+    deinit { videoTask?.cancel(); if request != PHInvalidImageRequestID { manager.cancelImageRequest(request) } }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = LibraryTheme.viewer
         scroll.delegate = self; scroll.minimumZoomScale = 1; scroll.maximumZoomScale = 5; scroll.contentInsetAdjustmentBehavior = .never
@@ -198,19 +201,56 @@ import AVKit
         if asset.mediaType == .video {
             let options = PHVideoRequestOptions(); options.isNetworkAccessAllowed = true
             request = manager.requestPlayerItem(forVideo: asset, options: options) { [weak self] item, info in
-                Task { @MainActor in
-                    guard let self else { return }; self.spinner.stopAnimating()
-                    guard let item else { self.showFailure(info); return }
-                    let player = NativeInlineVideoController(player: AVPlayer(playerItem: item))
-                    self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
-                    player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()
-                    if self.isActive && self.autoplay { player.player?.play() }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    guard let item else { self.spinner.stopAnimating(); self.showFailure(info); return }
+                    self.videoTask = Task { @MainActor [weak self] in
+                        do {
+                            let prepared = try await NativeAirPlayVideo.prepare(item)
+                            guard let self, !Task.isCancelled else { return }
+                            self.preparedVideo = prepared; self.spinner.stopAnimating()
+                            let player = NativeInlineVideoController(player: AVPlayer(playerItem: prepared.item))
+                            player.onExternalPlaybackFailure = { [weak self] in self?.recoverAirPlay(item) }
+                            self.addChild(player); self.view.insertSubview(player.view, belowSubview: self.spinner); player.didMove(toParent: self)
+                            player.view.accessibilityViewIsModal = false; self.video = player; self.view.setNeedsLayout()
+                            if self.isActive && self.autoplay { player.player?.play() }
+                        } catch {
+                            guard let self, !Task.isCancelled else { return }
+                            self.spinner.stopAnimating(); self.showFailure([PHImageErrorKey: error])
+                        }
+                    }
                 }
             }
         }
     }
+    private func recoverAirPlay(_ original: AVPlayerItem) {
+        guard !attemptedAirPlayRecovery, preparedVideo?.isRendered != true else { return }
+        attemptedAirPlayRecovery = true
+        let position = video?.player?.currentTime() ?? .zero
+        spinner.startAnimating()
+        videoTask = Task { @MainActor [weak self] in
+            do {
+                let prepared = try await NativeAirPlayVideo.render(original)
+                guard let self, !Task.isCancelled, let controller = self.video else { return }
+                let player = AVPlayer(playerItem: prepared.item)
+                controller.replacePlayer(player)
+                self.preparedVideo = prepared; self.spinner.stopAnimating()
+                if position.isNumeric { await player.seek(to: position) }
+                if self.isActive { player.play() }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.spinner.stopAnimating(); self.showFailure([PHImageErrorKey: error])
+            }
+        }
+    }
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); isActive = true; if asset.mediaType == .video { onVideoActive?() }; if autoplay { video?.player?.play() } }
-    override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); isActive = false; video?.player?.pause() }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // Entering AVKit full screen removes the inline presenting view. The
+        // same player must keep running throughout that system transition.
+        guard video?.isPresentingFullscreen != true else { return }
+        isActive = false; video?.player?.pause()
+    }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews(); scroll.frame = view.bounds
         var videoFrame = view.safeAreaLayoutGuide.layoutFrame
