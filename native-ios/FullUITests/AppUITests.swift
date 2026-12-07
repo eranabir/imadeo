@@ -674,16 +674,29 @@ final class AppUITests: XCTestCase {
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Packed continuous Library grid"; proof.lifetime = .keepAlways; add(proof)
     }
     func testFilmstripScrollsWithoutSnappingBackOnSelection() {
-        let app = login(); openServerPhotoLibrary(app)
-        app.buttons["Native photo 0.png"].firstMatch.press()
-        let strip = app.collectionViews["photo-viewer-filmstrip"]
-        XCTAssertTrue(strip.waitForExistence(timeout: 5))
-        strip.swipeLeft()
-        guard let target = strip.cells.allElementsBoundByIndex.first(where: { $0.isHittable && strip.frame.contains($0.frame) && $0.label != "Photo 1" }) else { XCTFail("Scrubbing should reveal later photos"); return }
-        let label = target.label
-        target.press()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Current photo"), object: strip.cells[label])], timeout: 5), .completed)
-        XCTAssertTrue(app.images["viewer-image"].waitForExistence(timeout: 10))
+        let app = login()
+        for local in [true, false] {
+            if local {
+                let grid = app.collectionViews["device-library-grid"]
+                XCTAssertTrue(grid.cells.element(boundBy: 5).waitForExistence(timeout: 10))
+                grid.cells.element(boundBy: 0).press()
+            } else {
+                openServerPhotoLibrary(app)
+                app.buttons["Native photo 0.png"].firstMatch.press()
+            }
+            let strip = app.collectionViews["photo-viewer-filmstrip"]
+            XCTAssertTrue(strip.waitForExistence(timeout: 5))
+            let original = strip.cells.allElementsBoundByIndex.first(where: { $0.value as? String == "Current photo" })?.label
+            XCTAssertNotNil(original)
+            strip.swipeLeft()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                strip.cells.allElementsBoundByIndex.contains { $0.value as? String == "Current photo" && $0.label != original }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed, "Dragging the filmstrip must change the selected photo")
+            XCTAssertLessThanOrEqual(strip.frame.maxY, app.frame.maxY - 24)
+            let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = local ? "Local filmstrip after swipe" : "Server filmstrip after swipe"; proof.lifetime = .keepAlways; add(proof)
+            app.buttons["Close"].firstMatch.press()
+        }
     }
     func testTimelineUsesFloatingDateBadge() {
         let app = login()

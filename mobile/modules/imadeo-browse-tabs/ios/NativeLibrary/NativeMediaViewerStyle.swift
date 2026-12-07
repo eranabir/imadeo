@@ -7,7 +7,8 @@ import UIKit
     static let mediaBadgePointSize: CGFloat = 18
     static var mediaBadgeTint: UIColor { LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) }
     static let filmstripHeight: CGFloat = 44
-    static let videoBottomInset: CGFloat = 60
+    static let filmstripBottomSpacing: CGFloat = 24
+    static let videoBottomInset: CGFloat = filmstripHeight + filmstripBottomSpacing + 8
     static func installCanvas(_ child: UIViewController, in parent: UIViewController) {
         parent.addChild(child); parent.view.addSubview(child.view); child.didMove(toParent: parent)
         child.view.translatesAutoresizingMaskIntoConstraints = false
@@ -19,13 +20,13 @@ import UIKit
     }
     static func installFilmstrip(_ strip: PhotoFilmstrip, in parent: UIViewController) -> NSLayoutConstraint {
         strip.translatesAutoresizingMaskIntoConstraints = false; parent.view.addSubview(strip)
-        let bottom = strip.bottomAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
+        let bottom = strip.bottomAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.bottomAnchor, constant: -filmstripBottomSpacing)
         NSLayoutConstraint.activate([strip.leadingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.leadingAnchor, constant: 16), strip.trailingAnchor.constraint(equalTo: parent.view.safeAreaLayoutGuide.trailingAnchor, constant: -16), bottom, strip.heightAnchor.constraint(equalToConstant: filmstripHeight)])
         return bottom
     }
     static func layoutFilmstrip(_ bottom: NSLayoutConstraint?, in parent: UIViewController) {
-        let bar = parent.navigationController?.toolbar.bounds ?? .zero
-        let constant = bar.height > bar.width && bar.width > 0 ? parent.view.safeAreaInsets.bottom - 8 : -8
+        // Keep the entire gesture surface inside UIKit’s safe area, including side-toolbar layouts.
+        let constant = -filmstripBottomSpacing
         if bottom?.constant != constant { bottom?.constant = constant }
     }
     static func item(_ symbol: String, _ label: String, _ action: UIAction) -> UIBarButtonItem {
