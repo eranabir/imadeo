@@ -99,3 +99,17 @@ final class SessionTests: XCTestCase {
     }
 
 }
+
+final class ErrorPresentationTests: XCTestCase {
+    func testNavigationAndNetworkCancellationDoNotProduceAlerts() {
+        XCTAssertFalse(AppState.shouldPresent(CancellationError(), taskCancelled: false))
+        XCTAssertFalse(AppState.shouldPresent(URLError(.cancelled), taskCancelled: false))
+        XCTAssertFalse(AppState.shouldPresent(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled), taskCancelled: false))
+        XCTAssertFalse(AppState.shouldPresent(URLError(.timedOut), taskCancelled: true))
+    }
+    func testRealFailuresStillProduceAlerts() {
+        XCTAssertTrue(AppState.shouldPresent(URLError(.timedOut), taskCancelled: false))
+        XCTAssertTrue(AppState.shouldPresent(APIError(403, "Access denied"), taskCancelled: false))
+        XCTAssertTrue(AppState.shouldPresent(NSError(domain: "Other", code: NSURLErrorCancelled), taskCancelled: false))
+    }
+}

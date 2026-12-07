@@ -173,8 +173,13 @@ import Photos
     func cancelBackup() async { await engine.cancel() }
     func libraryChanged() { revision += 1; NotificationCenter.default.post(name: .nativeLibraryChanged, object: nil) }
     func run(_ block: @escaping () async throws -> Void) { Task { do { try await block() } catch { show(error) } } }
+    nonisolated static func shouldPresent(_ error: Error, taskCancelled: Bool) -> Bool {
+        guard !taskCancelled, !(error is CancellationError) else { return false }
+        let error = error as NSError
+        return !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled)
+    }
     func show(_ error: Error) {
-        guard UIApplication.shared.applicationState != .background else { return }
+        guard Self.shouldPresent(error, taskCancelled: Task.isCancelled), UIApplication.shared.applicationState != .background else { return }
         var top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
         while let next = top?.presentedViewController { top = next }
         if let top, !(top is UIAlertController) { showLibraryMessage(error.localizedDescription, on: top) }
