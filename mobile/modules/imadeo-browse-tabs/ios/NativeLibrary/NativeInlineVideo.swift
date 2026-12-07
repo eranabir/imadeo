@@ -72,7 +72,11 @@ import AVKit
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch { NSLog("Could not configure video audio session: %@", error.localizedDescription) }
-        player?.allowsExternalPlayback = true; surface.videoLayer.player = player; surface.videoLayer.videoGravity = .resizeAspect
+        player?.allowsExternalPlayback = true
+        // AirPlay may already be in screen mode. Explicitly let video take over
+        // that display instead of leaving only the audio on its external route.
+        player?.usesExternalPlaybackWhileExternalScreenIsActive = true
+        surface.videoLayer.player = player; surface.videoLayer.videoGravity = .resizeAspect
         observer = player?.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] _ in Task { @MainActor in self?.refresh() } }
         rate = player?.observe(\.rate, options: [.initial, .new]) { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
         refresh()

@@ -12,6 +12,8 @@ import AVKit
         let first = AVPlayer(), second = AVPlayer()
         let controller = NativeInlineVideoController(player: first)
         controller.loadViewIfNeeded()
+        XCTAssertTrue(first.allowsExternalPlayback)
+        XCTAssertTrue(first.usesExternalPlaybackWhileExternalScreenIsActive)
         controller.view.frame = CGRect(x: 0, y: 0, width: 320, height: 640)
         controller.view.layoutIfNeeded()
         func descendants(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(descendants) }
@@ -28,6 +30,7 @@ import AVKit
         controller.replacePlayer(second)
         XCTAssertTrue(controller.player === second)
         XCTAssertTrue(second.allowsExternalPlayback)
+        XCTAssertTrue(second.usesExternalPlaybackWhileExternalScreenIsActive)
         XCTAssertEqual(controls.alpha, 1)
         XCTAssertTrue(controller.children.isEmpty)
     }
