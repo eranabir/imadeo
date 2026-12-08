@@ -197,7 +197,7 @@ final class AppUITests: XCTestCase {
         let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = "One Move picker for folders and albums"; sheet.lifetime = .keepAlways; add(sheet)
         app.buttons["Native folder"].press(); app.buttons["confirm-media-move"].press()
         XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
-        for destination in ["Nested folder", "Native album", "Root"] {
+        for destination in ["Nested folder", "Native album"] {
             openActions(); app.buttons["Move"].press()
             XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
             if destination == "Nested folder" { app.buttons["Native folder"].firstMatch.tap() }
@@ -218,8 +218,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(albums.allSatisfy { ($0["body"] as? [String: Any])?["assetIds"] as? [String] == ["native-0"] })
         let nested = writes.first { $0["path"] as? String == "/api/folders/folder-nested/assets" }
         XCTAssertEqual((nested?["body"] as? [String: Any])?["assetIds"] as? [String], ["native-0"])
-        let root = writes.first { $0["path"] as? String == "/api/assets/bulk" && ($0["body"] as? [String: Any])?["folderId"] is NSNull }
-        XCTAssertEqual((root?["body"] as? [String: Any])?["ids"] as? [String], ["native-0"])
+        XCTAssertFalse(writes.contains { $0["path"] as? String == "/api/assets/bulk" && ($0["body"] as? [String: Any])?["folderId"] is NSNull })
 
     }
     func testMovePickerUsesCollapsibleTree() {
@@ -228,6 +227,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(photo.waitForExistence(timeout: 10)); photo.press(forDuration: 0.7)
         app.buttons["Photo actions"].tap(); app.buttons["Move"].tap()
         XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Root"].exists)
         XCTAssertFalse(app.buttons["Nested folder"].exists)
         XCTAssertFalse(app.buttons["Nested album"].exists)
         XCTAssertFalse(app.buttons["Native album"].exists)

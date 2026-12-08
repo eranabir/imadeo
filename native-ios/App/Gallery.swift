@@ -268,8 +268,7 @@ struct AssetActions: View {
         case .move: NativeMovePicker { destination in
             switch destination {
             case .folder(let id):
-                if let id { _ = try await store.api.json("/folders/\(id)/assets", method: "PUT", fields: ["assetIds": ids]) }
-                else { _ = try await store.api.json("/assets/bulk", method: "PUT", fields: ["ids": ids, "folderId": .null]) }
+                _ = try await store.api.json("/folders/\(id)/assets", method: "PUT", fields: ["assetIds": ids])
             case .album(let id):
                 _ = try await store.api.json("/albums/\(id)/assets", method: "PUT", fields: ["assetIds": ids, "removeFromFolder": .bool(true)])
             }
@@ -299,7 +298,7 @@ struct AssetActions: View {
     }
 }
 private enum MediaMoveDestination: Hashable {
-    case folder(String?)
+    case folder(String)
     case album(String)
 }
 
@@ -318,25 +317,25 @@ private struct NativeMovePicker: View {
     @State private var error: String?
     var body: some View {
         NavigationStack {
-            List {
-                if let error { PageError(message: error) { Task { await load() } } }
-                if loading { ProgressView().frame(maxWidth: .infinity) }
-                Section("Folders") {
-                    if search.isEmpty || "Root".localizedCaseInsensitiveContains(search) { MoveDestinationRow(item: nil, destination: .folder(nil), kind: "folder", chosen: $chosen) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if let error { PageError(message: error) { Task { await load() } } }
+                    if loading { ProgressView().frame(maxWidth: .infinity) }
+                    Text("Folders").font(.caption.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.muted)).padding(.bottom, 4)
                     ForEach(visibleFolders) { entry in
                         MoveFolderBranch(entry: entry, chosen: $chosen, expanded: $expanded)
                     }
-                }
-                if !albums.isEmpty {
-                    Section {
-                        DisclosureGroup("Albums", isExpanded: $albumsExpanded) {
+                    if !albums.isEmpty {
+                        Divider().overlay(Color(uiColor: LibraryTheme.border)).padding(.vertical, 8)
+                        DisclosureGroup(isExpanded: $albumsExpanded) {
                             ForEach(matches(albums)) { MoveDestinationRow(item: $0, destination: .album($0.id), kind: "album", chosen: $chosen) }
                             if matches(albums).isEmpty { Text("No matching albums").foregroundStyle(Color(uiColor: LibraryTheme.muted)) }
-                        }.listRowBackground(Color(uiColor: LibraryTheme.surface))
+                        } label: {
+                            Label("Albums", systemImage: "rectangle.stack").font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).frame(minHeight: 44)
+                        }.tint(Color(uiColor: LibraryTheme.muted))
                     }
-                }
+                }.padding(16)
             }
-            .listStyle(.insetGrouped)
             .imadeoPage().navigationTitle("Move")
             .searchable(text: $search, prompt: "Search folders and albums")
             .scrollDismissesKeyboard(.immediately)
@@ -431,35 +430,36 @@ private struct MoveFolderBranch: View {
             } label: {
                 MoveDestinationLabel(item: entry.item, destination: entry.destination, kind: entry.kind, chosen: chosen)
                     .accessibilityElement(children: .combine).accessibilityLabel(entry.item.title)
-            }.listRowBackground(Color(uiColor: LibraryTheme.surface))
+            }.tint(Color(uiColor: LibraryTheme.muted))
         }
     }
 }
 
 private struct MoveDestinationRow: View {
-    let item: Item?
+    let item: Item
     let destination: MediaMoveDestination
     let kind: String
     @Binding var chosen: MediaMoveDestination?
     var body: some View {
         Button { chosen = destination } label: {
             MoveDestinationLabel(item: item, destination: destination, kind: kind, chosen: chosen)
-        }.buttonStyle(.plain).listRowBackground(Color(uiColor: LibraryTheme.surface)).accessibilityLabel(item?.title ?? "Root").accessibilityValue(chosen == destination ? "Selected" : "Not selected")
+        }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityValue(chosen == destination ? "Selected" : "Not selected")
     }
 }
 
 private struct MoveDestinationLabel: View {
-    let item: Item?
+    let item: Item
     let destination: MediaMoveDestination
     let kind: String
     let chosen: MediaMoveDestination?
     var body: some View {
-        HStack(spacing: 12) {
-            if let item { ContainerCover(node: ContainerNode(item: item, kind: kind)).frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm)) }
-            else { Image(systemName: "folder").frame(width: 48, height: 48).foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
-            Text(item?.title ?? "Root").foregroundStyle(Color(uiColor: LibraryTheme.text)).frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 10) {
+            ContainerCover(node: ContainerNode(item: item, kind: kind)).frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+            Text(item.title).font(.subheadline).foregroundStyle(Color(uiColor: LibraryTheme.text)).frame(maxWidth: .infinity, alignment: .leading)
             if chosen == destination { Image(systemName: "checkmark").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
-        }.frame(minHeight: 56).contentShape(Rectangle())
+        }.padding(.horizontal, 8).frame(minHeight: 44)
+            .background(chosen == destination ? Color(uiColor: LibraryTheme.pressed) : Color.clear, in: RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
+            .contentShape(Rectangle())
     }
 }
 
