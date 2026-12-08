@@ -174,9 +174,7 @@ struct SearchView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             LibraryPageHeading(title: "Search").accessibilityIdentifier("search-page-header")
-            PageSearchField(text: $text, prompt: "Search everything").submitLabel(.search).onSubmit {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
+            PageSearchField(text: $text, prompt: "Search everything")
             if query.isEmpty {
                 ContentUnavailableView("Search everything", systemImage: "magnifyingglass", description: Text("Find photos, videos, folders, albums, people, pets, places and devices."))
             } else {

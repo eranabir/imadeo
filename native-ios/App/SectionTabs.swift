@@ -127,23 +127,54 @@ struct NativePageStyle: ViewModifier {
 extension View { func imadeoPage() -> some View { modifier(NativePageStyle()) } }
 struct PageSearchField: View {
     @Binding var text: String
-    @FocusState private var focused: Bool
     var prompt = "Search"
     var verticalPadding: CGFloat = 8
     var horizontalPadding: CGFloat = 16
-    private func dismissKeyboard() {
-        focused = false
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    var body: some View {
+        NativePageSearchBar(text: $text, prompt: prompt)
+            .accessibilityIdentifier("page-search-field")
+            .padding(.horizontal, horizontalPadding).padding(.vertical, verticalPadding)
     }
-    var body: some View { HStack(spacing: 10) {
-        Image(systemName: "magnifyingglass").foregroundStyle(Color(uiColor: LibraryTheme.muted))
-        TextField(prompt, text: $text, prompt: Text(prompt).foregroundColor(Color(uiColor: LibraryTheme.muted)))
-            .foregroundStyle(Color(uiColor: LibraryTheme.text)).autocorrectionDisabled().textInputAutocapitalization(.never)
-            .focused($focused).submitLabel(.search).onSubmit { dismissKeyboard() }
-        if !text.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly) }
-    }.padding(12).background(Color(uiColor: LibraryTheme.pressed)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("page-search-field")
-        .padding(.horizontal, horizontalPadding).padding(.vertical, verticalPadding) }
+}
+
+/** UIKit owns the search field, clear button and adaptive Cancel placement. */
+private struct NativePageSearchBar: UIViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeUIView(context: Context) -> UISearchBar {
+        let bar = UISearchBar()
+        bar.searchBarStyle = .minimal
+        bar.delegate = context.coordinator
+        bar.searchTextField.autocorrectionType = .no
+        bar.searchTextField.autocapitalizationType = .none
+        bar.searchTextField.clearButtonMode = .always
+        bar.enablesReturnKeyAutomatically = false
+        return bar
+    }
+    func updateUIView(_ bar: UISearchBar, context: Context) {
+        context.coordinator.text = $text
+        if bar.text != text { bar.text = text }
+        bar.placeholder = prompt
+        bar.searchTextField.accessibilityLabel = prompt
+        bar.tintColor = LibraryTheme.primary
+        bar.searchTextField.textColor = LibraryTheme.text
+        bar.searchTextField.backgroundColor = LibraryTheme.pressed
+        bar.delegate = context.coordinator
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISearchBar, context: Context) -> CGSize? {
+        uiView.sizeThatFits(CGSize(width: proposal.width ?? 320, height: .greatestFiniteMagnitude))
+    }
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { text.wrappedValue = searchText }
+        func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) { searchBar.setShowsCancelButton(true, animated: true) }
+        func searchBarTextDidEndEditing(_ searchBar: UISearchBar) { searchBar.setShowsCancelButton(false, animated: true) }
+        // Dismiss editing without discarding the query or its results.
+        func searchBarCancelButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+    }
 }
 
 struct PageError: View {

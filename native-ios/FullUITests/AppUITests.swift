@@ -39,7 +39,7 @@ final class AppUITests: XCTestCase {
         XCTAssertEqual(title.frame.minY, libraryTitle.minY, accuracy: 2)
         XCTAssertEqual(title.frame.height, libraryTitle.height, accuracy: 2)
         XCTAssertFalse(app.buttons["browse-Smart"].exists); XCTAssertFalse(app.buttons["browse-Files"].exists)
-        let field = app.textFields["Search everything"].firstMatch
+        let field = app.searchFields["Search everything"].firstMatch
         XCTAssertTrue(field.exists); field.tap(); field.typeText("Native")
         if app.keyboards.buttons["Search"].exists { app.keyboards.buttons["Search"].press() }
         let folder = app.buttons["search-folder:folder-a"].firstMatch
@@ -50,30 +50,35 @@ final class AppUITests: XCTestCase {
         let back = app.buttons["BackButton"].firstMatch
         if back.exists { back.press() } else { app.navigationBars.buttons.firstMatch.press() }
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        app.buttons["Clear search"].firstMatch.press()
+        app.buttons["Clear text"].firstMatch.press()
         field.tap(); field.typeText("Tel Aviv")
         if app.keyboards.buttons["Search"].exists { app.keyboards.buttons["Search"].press() }
         XCTAssertTrue(app.buttons["search-place:Israel||Tel Aviv"].firstMatch.waitForExistence(timeout: 10))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "One search across the app"; proof.lifetime = .keepAlways; add(proof)
     }
-    func testSearchKeyboardHasNoExtraDoneToolbar() {
+    func testSearchKeyboardHasNativeCancelAndDragDismissal() {
         let app = login()
-        app.buttons["People & Pets"].firstMatch.press()
-        let peopleSearch = app.textFields["Search"].firstMatch
-        XCTAssertTrue(peopleSearch.waitForExistence(timeout: 5)); peopleSearch.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Done"].exists)
-        app.keyboards.buttons["Search"].firstMatch.press()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         app.buttons["Search"].firstMatch.press()
-        let field = app.textFields["Search everything"].firstMatch
+        let field = app.searchFields["Search everything"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("Native")
-        XCTAssertTrue(app.buttons["search-folder:folder-a"].firstMatch.waitForExistence(timeout: 10))
+        let folder = app.buttons["search-folder:folder-a"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         XCTAssertFalse(app.buttons["Done"].exists)
-        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Search keyboard without extra Done controls"; proof.lifetime = .keepAlways; add(proof)
-        app.keyboards.buttons["Search"].firstMatch.press()
+        let cancel = app.buttons["Close"].firstMatch
+        XCTAssertTrue(cancel.exists, app.debugDescription)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Native search Cancel beside the field"; proof.lifetime = .keepAlways; add(proof)
+        cancel.press()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Native")
+        XCTAssertTrue(folder.exists)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let start = folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Native")
+        XCTAssertTrue(folder.exists)
     }
     func testAllFiveTabsUseNativeNavigationAndReachTheirScreens() {
         let app = login()
@@ -564,7 +569,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.frame.minX, folderTitle.minX, accuracy: 1)
         XCTAssertEqual(title.frame.minY, folderTitle.minY, accuracy: 1)
-        let field = app.textFields["Search places"].firstMatch
+        let field = app.searchFields["Search places"].firstMatch
         XCTAssertTrue(field.exists)
         let search = app.otherElements["page-search-field"].firstMatch
         XCTAssertEqual(search.frame.minX, title.frame.minX, accuracy: 1)
@@ -682,7 +687,7 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.frame.minX, libraryTitle.minX, accuracy: 2)
         XCTAssertEqual(title.frame.minY, libraryTitle.minY, accuracy: 2)
-        let search = app.textFields["Search"].firstMatch
+        let search = app.searchFields["Search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         let searchBox = app.otherElements["page-search-field"].firstMatch
         XCTAssertTrue(searchBox.exists)
