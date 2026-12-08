@@ -113,6 +113,7 @@ struct NativeServerViewer: UIViewControllerRepresentable {
         root.dateTitle.set(date: date?.formatted(date: .abbreviated, time: .omitted) ?? "Photo", time: date?.formatted(date: .omitted, time: .shortened) ?? "\(selection + 1) of \(data.total)")
         root.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { _ in onClose() })
         root.navigationItem.leftBarButtonItem?.accessibilityLabel = "Close"
+        root.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "media-viewer-close"
         root.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { _ in onShare() })
         root.navigationItem.rightBarButtonItem?.accessibilityLabel = "Share original"
         if data.values[selection]?["type"].text == "VIDEO" {

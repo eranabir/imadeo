@@ -333,7 +333,7 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(system.waitForExistence(timeout: 10))
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Video ready"), object: app.otherElements["compact-video-player"].firstMatch)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
-            let close = app.buttons["Close"].firstMatch
+            let close = app.buttons["media-viewer-close"].firstMatch
             let point = system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
             XCTAssertTrue(close.isHittable, "Entering a video must show the viewer buttons")
             let idle = expectation(description: "Video playback without a canvas tap")
@@ -383,7 +383,7 @@ final class AppUITests: XCTestCase {
         let idle = expectation(description: "No tap after moving to the video")
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { idle.fulfill() }
         wait(for: [idle], timeout: 6)
-        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["media-viewer-close"].firstMatch.isHittable)
         XCTAssertTrue(app.buttons["Share original"].firstMatch.isHittable)
         XCTAssertTrue(app.collectionViews["photo-viewer-filmstrip"].isHittable)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Video transition keeps viewer buttons visible"; proof.lifetime = .keepAlways; add(proof)

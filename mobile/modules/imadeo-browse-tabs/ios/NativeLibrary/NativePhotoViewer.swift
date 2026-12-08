@@ -39,6 +39,7 @@ import AVKit
         stripBottom = NativeMediaViewerStyle.installFilmstrip(strip, in: self)
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         navigationItem.leftBarButtonItem?.accessibilityLabel = "Close"
+        navigationItem.leftBarButtonItem?.accessibilityIdentifier = "media-viewer-close"
         show(index, animated: false)
     }
     public override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); navigationController?.overrideUserInterfaceStyle = .dark; navigationController?.navigationBar.prefersLargeTitles = false; navigationController?.view.tintColor = LibraryTheme.text; navigationController?.setNavigationBarHidden(false, animated: false); updateActions() }
