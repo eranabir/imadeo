@@ -139,10 +139,9 @@ struct PageSearchField: View {
         Image(systemName: "magnifyingglass").foregroundStyle(Color(uiColor: LibraryTheme.muted))
         TextField(prompt, text: $text, prompt: Text(prompt).foregroundColor(Color(uiColor: LibraryTheme.muted)))
             .foregroundStyle(Color(uiColor: LibraryTheme.text)).autocorrectionDisabled().textInputAutocapitalization(.never)
-            .focused($focused).submitLabel(.done).onSubmit { dismissKeyboard() }
+            .focused($focused).submitLabel(.search).onSubmit { dismissKeyboard() }
         if !text.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly) }
     }.padding(12).background(Color(uiColor: LibraryTheme.pressed)).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusPill)).overlay { RoundedRectangle(cornerRadius: LibraryTheme.radiusPill).stroke(Color(uiColor: LibraryTheme.border), lineWidth: 1) }
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { dismissKeyboard() } } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("page-search-field")
         .padding(.horizontal, horizontalPadding).padding(.vertical, verticalPadding) }
 }

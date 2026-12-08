@@ -56,6 +56,25 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["search-place:Israel||Tel Aviv"].firstMatch.waitForExistence(timeout: 10))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "One search across the app"; proof.lifetime = .keepAlways; add(proof)
     }
+    func testSearchKeyboardHasNoExtraDoneToolbar() {
+        let app = login()
+        app.buttons["People & Pets"].firstMatch.press()
+        let peopleSearch = app.textFields["Search"].firstMatch
+        XCTAssertTrue(peopleSearch.waitForExistence(timeout: 5)); peopleSearch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Done"].exists)
+        app.keyboards.buttons["Search"].firstMatch.press()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["Search"].firstMatch.press()
+        let field = app.textFields["Search everything"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("Native")
+        XCTAssertTrue(app.buttons["search-folder:folder-a"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Done"].exists)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Search keyboard without extra Done controls"; proof.lifetime = .keepAlways; add(proof)
+        app.keyboards.buttons["Search"].firstMatch.press()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    }
     func testAllFiveTabsUseNativeNavigationAndReachTheirScreens() {
         let app = login()
         for label in ["Library", "Browse", "Search", "People & Pets", "Settings"] {
@@ -685,7 +704,7 @@ final class AppUITests: XCTestCase {
         allButton.press()
         search.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Done"].firstMatch.press()
+        app.keyboards.buttons["Search"].firstMatch.press()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Aligned People and Pets header filters and search"; proof.lifetime = .keepAlways; add(proof)
     }
