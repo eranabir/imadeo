@@ -328,8 +328,10 @@ private struct NativeMovePicker: View {
                     if !albums.isEmpty {
                         Divider().overlay(Color(uiColor: LibraryTheme.border)).padding(.vertical, 8)
                         DisclosureGroup(isExpanded: $albumsExpanded) {
-                            ForEach(matches(albums)) { MoveDestinationRow(item: $0, destination: .album($0.id), kind: "album", chosen: $chosen) }
-                            if matches(albums).isEmpty { Text("No matching albums").foregroundStyle(Color(uiColor: LibraryTheme.muted)) }
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(matches(albums)) { MoveDestinationRow(item: $0, destination: .album($0.id), kind: "album", chosen: $chosen) }
+                                if matches(albums).isEmpty { Text("No matching albums").foregroundStyle(Color(uiColor: LibraryTheme.muted)) }
+                            }.padding(.leading, 16)
                         } label: {
                             Label("Albums", systemImage: "rectangle.stack").font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: LibraryTheme.text)).frame(minHeight: 44)
                         }.tint(Color(uiColor: LibraryTheme.muted))
@@ -426,7 +428,9 @@ private struct MoveFolderBranch: View {
                 if value { expanded.insert(entry.id) } else { expanded.remove(entry.id) }
                 chosen = entry.destination
             })) {
-                ForEach(entry.children) { MoveFolderBranch(entry: $0, chosen: $chosen, expanded: $expanded) }
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(entry.children) { MoveFolderBranch(entry: $0, chosen: $chosen, expanded: $expanded) }
+                }.padding(.leading, 16)
             } label: {
                 MoveDestinationLabel(item: entry.item, destination: entry.destination, kind: entry.kind, chosen: chosen)
                     .accessibilityElement(children: .combine).accessibilityLabel(entry.item.title)
