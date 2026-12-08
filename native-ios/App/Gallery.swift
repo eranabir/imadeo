@@ -142,10 +142,10 @@ struct GalleryView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if selecting && !selected.isEmpty {
-                        AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID, additionalActions: controls.selected.isEmpty ? nil : AnyView(Button("Delete selected folders and albums", systemImage: "trash", role: .destructive) { controls.confirm = true }))
+                        AssetActions(items: items.filter { selected.contains($0.id) }, subjectID: subjectID, additionalActions: controls.selected.isEmpty ? nil : AnyView(Button(role: .destructive) { controls.confirm = true } label: { DestructiveActionLabel("Delete selected folders and albums") }))
                     } else { Menu {
                     if selecting && !controls.selected.isEmpty {
-                        Button("Move selected folders and albums to Trash", systemImage: "trash", role: .destructive) { controls.confirm = true }
+                        Button(role: .destructive) { controls.confirm = true } label: { DestructiveActionLabel("Move selected folders and albums to Trash") }
                         Divider()
                     }
                     Group {
@@ -252,7 +252,7 @@ struct AssetActions: View {
                 _ = try await store.api.json("/people-and-pets/\(subjectID)/detach", method: "POST", fields: ["faceIds": .strings(faces)]); store.libraryChanged()
             } } }
             if let additionalActions { additionalActions }
-            Button("Delete", systemImage: "trash", role: .destructive) { trash = true }
+            Button(role: .destructive) { trash = true } label: { DestructiveActionLabel("Delete") }
         } label: { Label(exporting ? "Preparing originals…" : "Photo actions", systemImage: viewer ? "ellipsis" : "ellipsis.circle") }.disabled(items.isEmpty || exporting)
         .confirmationDialog("Delete \(items.count) items?", isPresented: $trash) { Button("Delete", role: .destructive) { store.run { _ = try await store.api.json("/assets", method: "DELETE", fields: ["ids": ids]); store.libraryChanged() } } } message: { Text("They can be recovered for 30 days.") }
         .sheet(item: $panel) { kind in sheet(kind) }

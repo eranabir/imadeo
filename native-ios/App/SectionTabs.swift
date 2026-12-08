@@ -256,3 +256,15 @@ struct MediaTypeBadge: View {
             .padding(6).accessibilityHidden(true)
     }
 }
+
+/** Preserve the destructive icon color when UIKit renders a SwiftUI menu. */
+struct DestructiveActionLabel: View {
+    let title: String
+    @Environment(\.colorScheme) private var colorScheme
+    init(_ title: String) { self.title = title }
+    var body: some View {
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        let image = (UIImage(systemName: "trash") ?? UIImage()).withTintColor(LibraryTheme.danger.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
+        Label { Text(title) } icon: { Image(uiImage: image).renderingMode(.original) }
+    }
+}

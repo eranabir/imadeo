@@ -134,7 +134,7 @@ struct ServersView: View {
                     }.buttonStyle(.plain)
                     Button("Edit", systemImage: "pencil") { editor = server }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 44).accessibilityLabel("Edit " + server.name)
                 }.listRowBackground(Color(uiColor: LibraryTheme.surface))
-                    .contextMenu { Button("Edit", systemImage: "pencil") { editor = server }; Button("Remove", systemImage: "trash", role: .destructive) { store.run { try await store.removeServer(server) } } }
+                    .contextMenu { Button("Edit", systemImage: "pencil") { editor = server }; Button(role: .destructive) { store.run { try await store.removeServer(server) } } label: { DestructiveActionLabel("Remove") } }
             }
             Section("Nearby servers") { ForEach(discovery.found, id: \.self) { address in Button(address) { editor = ServerProfile(name: "Imadeo", externalUrl: nil, internalUrl: address) } } }.listRowBackground(Color(uiColor: LibraryTheme.surface))
         }.imadeoPage().imadeoTitle("Servers").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Add", systemImage: "plus") { editor = ServerProfile(name: "", externalUrl: "", internalUrl: "") }.imadeoAddButton() } }

@@ -93,7 +93,7 @@ struct ContainerActions: View {
         Menu {
             Button("Rename", systemImage: "pencil") { edit = true }; Button("Move", systemImage: "folder") { move = true }; Button("Share with people", systemImage: "person.2") { sharing = true }
             Button(item["isLocked"].flag ? "Unlock" : "Lock", systemImage: item["isLocked"].flag ? "lock.open" : "lock") { store.run { _ = try await store.api.json(endpoint + "/lock", method: "PUT", fields: ["isLocked": .bool(!item["isLocked"].flag)]); store.libraryChanged() } }
-            Button("Delete", systemImage: "trash", role: .destructive) { remove = true }
+            Button(role: .destructive) { remove = true } label: { DestructiveActionLabel("Delete") }
         } label: { Label(kind.capitalized + " actions", systemImage: "ellipsis.circle") }
         .confirmationDialog("Delete \(item.title)?", isPresented: $remove) { Button("Delete", role: .destructive) { store.run { _ = try await store.api.json(endpoint, method: "DELETE"); store.libraryChanged() } } }
         .sheet(isPresented: $edit) { NativeEditForm(title: "Rename " + kind, fields: [.init("name", "Name")], initial: ["name": item.title]) { values in _ = try await store.api.json(endpoint, method: "PUT", fields: [kind == "folder" ? "name" : "albumName": .string(values["name"] ?? "")]) } }
@@ -151,7 +151,7 @@ struct DeviceView: View {
     let item: Item
     @State private var removing = false
     var body: some View { GalleryView(title: item.title, path: "/assets?deviceId=" + escaped(item.id))
-        .toolbar { Button("Remove device", systemImage: "trash", role: .destructive) { removing = true } }
+        .toolbar { Button(role: .destructive) { removing = true } label: { DestructiveActionLabel("Remove device") } }
         .confirmationDialog("Remove this device library?", isPresented: $removing) { Button("Remove device", role: .destructive) { store.run {
             let isCurrent = item["clientId"].text == (try store.engine.deviceID())
             if isCurrent { store.automaticBackup = false; await store.engine.cancel() }
