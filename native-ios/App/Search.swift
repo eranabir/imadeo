@@ -210,7 +210,7 @@ struct SearchView: View {
                         if search.loading || search.loadingMore { ProgressView().frame(maxWidth: .infinity) }
                         if !search.loading, search.hits.isEmpty, search.media.isEmpty, search.unavailable.isEmpty { ContentUnavailableView.search(text: query) }
                     }.padding(16)
-                }.scrollDismissesKeyboard(.interactively)
+                }.scrollDismissesKeyboard(.immediately).accessibilityIdentifier("search-results")
             }
         }.imadeoPage().navigationTitle("")
             .task(id: "\(text)|\(retry)|\(store.revision)") { await search.search(text, excluding: store.excludedIDs, revision: store.revision) }
