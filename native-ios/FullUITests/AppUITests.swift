@@ -192,13 +192,17 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove from Favorites"].exists)
         app.buttons["Move"].press()
         XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Native album"].exists)
+        XCTAssertFalse(app.buttons["Native album"].exists)
+        XCTAssertFalse(app.buttons["Nested folder"].exists)
         let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = "One Move picker for folders and albums"; sheet.lifetime = .keepAlways; add(sheet)
         app.buttons["Native folder"].press(); app.buttons["confirm-media-move"].press()
         XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
-        for destination in ["Native folder / Nested folder", "Native album", "Root"] {
+        for destination in ["Nested folder", "Native album", "Root"] {
             openActions(); app.buttons["Move"].press()
-            XCTAssertTrue(app.buttons[destination].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
+            if destination == "Nested folder" { app.buttons["Native folder"].firstMatch.tap() }
+            if destination == "Native album" { app.buttons["Albums"].firstMatch.tap() }
+            XCTAssertTrue(app.buttons[destination].waitForExistence(timeout: 5), app.debugDescription)
             app.buttons[destination].press(); app.buttons["confirm-media-move"].press()
             XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
         }
@@ -217,6 +221,41 @@ final class AppUITests: XCTestCase {
         let root = writes.first { $0["path"] as? String == "/api/assets/bulk" && ($0["body"] as? [String: Any])?["folderId"] is NSNull }
         XCTAssertEqual((root?["body"] as? [String: Any])?["ids"] as? [String], ["native-0"])
 
+    }
+    func testMovePickerUsesCollapsibleTree() {
+        let app = login(); openServerPhotoLibrary(app)
+        let photo = app.buttons["media-native-0"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 10)); photo.press(forDuration: 0.7)
+        app.buttons["Photo actions"].tap(); app.buttons["Move"].tap()
+        XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Nested folder"].exists)
+        XCTAssertFalse(app.buttons["Nested album"].exists)
+        XCTAssertFalse(app.buttons["Native album"].exists)
+        let closed = XCTAttachment(screenshot: app.screenshot()); closed.name = "Move starts with collapsed folders"; closed.lifetime = .keepAlways; add(closed)
+        app.buttons["Native folder"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Nested folder"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Nested album"].exists)
+        app.buttons["Nested folder"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Nested album"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Nested album").count, 1)
+        let opened = XCTAttachment(screenshot: app.screenshot()); opened.name = "Expanded folder tree with nested album"; opened.lifetime = .keepAlways; add(opened)
+        app.buttons["Nested folder"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Nested album"].waitForNonExistence(timeout: 5))
+        app.buttons["Native folder"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Nested folder"].waitForNonExistence(timeout: 5))
+        app.buttons["Albums"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Native album"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Nested album"].exists)
+        app.buttons["Albums"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Native album"].waitForNonExistence(timeout: 5))
+        app.buttons["Native folder"].firstMatch.tap()
+        app.buttons["Nested folder"].firstMatch.tap()
+        app.buttons["Nested album"].tap()
+        app.buttons["confirm-media-move"].tap()
+        XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
+        let write = fixtureEvents().last { $0["method"] as? String == "PUT" && $0["path"] as? String == "/api/albums/album-nested/assets" }
+        XCTAssertEqual((write?["body"] as? [String: Any])?["assetIds"] as? [String], ["native-0"])
+        XCTAssertEqual((write?["body"] as? [String: Any])?["removeFromFolder"] as? Bool, true)
     }
     private func fixtureEvents() -> [[String: Any]] {
         let finished = expectation(description: "Read fixture requests")
