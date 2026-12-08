@@ -89,7 +89,7 @@ import UniformTypeIdentifiers
         title = "AirPlay"; navigationItem.largeTitleDisplayMode = .never
         let heading = UILabel(); heading.text = "AirPlay"; heading.font = .preferredFont(forTextStyle: .headline); heading.textColor = LibraryTheme.text; navigationItem.titleView = heading
         let route = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44)); route.prioritizesVideoDevices = true
-        route.tintColor = LibraryTheme.text; route.activeTintColor = LibraryTheme.primary
+        route.tintColor = NativeMediaViewerStyle.mediaBadgeTint; route.activeTintColor = NativeMediaViewerStyle.mediaBadgeTint
         let done = UIBarButtonItem(title: "Stop AirPlay", primaryAction: UIAction { [weak self] _ in self?.finish() })
         navigationItem.leftBarButtonItem = done
         navigationItem.rightBarButtonItem = UIBarButtonItem(customView: route)

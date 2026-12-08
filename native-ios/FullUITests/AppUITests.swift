@@ -152,12 +152,14 @@ final class AppUITests: XCTestCase {
         grid.cells.element(boundBy: 0).press(forDuration: 0.7)
         grid.cells.element(boundBy: 1).press()
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
+        let selectionProof = XCTAttachment(screenshot: app.screenshot()); selectionProof.name = "White selected and unselected Library media badges"; selectionProof.lifetime = .keepAlways; add(selectionProof)
         app.buttons["Back up"].firstMatch.press()
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Backup"].exists)
         let completed = grid.cells.matching(NSPredicate(format: "value == %@", "Backed up"))
         let finished = expectation(for: NSPredicate(format: "count >= 2"), evaluatedWith: completed)
         wait(for: [finished], timeout: 30)
+        let backupProof = XCTAttachment(screenshot: app.screenshot()); backupProof.name = "White per-photo backup badges"; backupProof.lifetime = .keepAlways; add(backupProof)
         let uploaded = expectation(description: "Exactly the two selected assets were sent")
         URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8894/__uploaded")!) { data, _, _ in
             let ids = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] }
@@ -316,8 +318,9 @@ final class AppUITests: XCTestCase {
         app.buttons["Close"].firstMatch.press()
         setVideoAutoplay(app, enabled: true)
     }
-    func testVideoCanvasTapHidesAndRestoresAllViewerChrome() {
+    func testVideoViewerChromeChangesOnlyOnCanvasTap() {
         let app = login()
+        setVideoAutoplay(app, enabled: true)
         for local in [true, false] {
             if local {
                 let video = app.collectionViews["device-library-grid"].cells["imadeo-portrait-video.mp4"].firstMatch
@@ -332,8 +335,12 @@ final class AppUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
             let close = app.buttons["Close"].firstMatch
             let point = system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
-            if !system.buttons["Play/Pause"].exists || !system.buttons["Play/Pause"].isHittable { point.tap() }
-            XCTAssertTrue(close.isHittable)
+            XCTAssertTrue(close.isHittable, "Entering a video must show the viewer buttons")
+            let idle = expectation(description: "Video playback without a canvas tap")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { idle.fulfill() }
+            wait(for: [idle], timeout: 6)
+            XCTAssertTrue(close.isHittable, "AVKit fading its controls must not hide the viewer buttons")
+            XCTAssertTrue(app.collectionViews["photo-viewer-filmstrip"].isHittable)
             let before = system.frame
             point.tap()
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: close)], timeout: 4), .completed)
@@ -341,8 +348,6 @@ final class AppUITests: XCTestCase {
             let strip = app.collectionViews["photo-viewer-filmstrip"]
             XCTAssertFalse(strip.exists && strip.isHittable)
             XCTAssertFalse(app.otherElements["viewer-date-title"].exists)
-            let hiddenPlay = system.buttons["Play/Pause"]
-            XCTAssertFalse(hiddenPlay.exists && hiddenPlay.isHittable)
             XCTAssertEqual(system.frame, before)
             let hidden = XCTAttachment(screenshot: app.screenshot()); hidden.name = local ? "Library video chrome hidden" : "Server video chrome hidden"; hidden.lifetime = .keepAlways; add(hidden)
             point.tap()
@@ -351,12 +356,37 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(app.collectionViews["photo-viewer-filmstrip"].isHittable)
             let restoredPlayer = app.otherElements["native-system-video-player"].firstMatch
             let restored = XCTAttachment(screenshot: app.screenshot()); restored.name = local ? "Library video chrome restored" : "Server video chrome restored"; restored.lifetime = .keepAlways; add(restored)
-            XCTAssertTrue(restoredPlayer.buttons["Play/Pause"].isHittable, app.debugDescription)
-            restoredPlayer.buttons["Play/Pause"].press()
-            XCTAssertTrue(close.isHittable, "Playback buttons must not toggle viewer chrome")
+            if restoredPlayer.buttons["Play/Pause"].isHittable {
+                restoredPlayer.buttons["Play/Pause"].press()
+                XCTAssertTrue(close.isHittable, "Playback buttons must not toggle viewer chrome")
+            }
+            let restoredIdle = expectation(description: "Restored video buttons stay visible")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { restoredIdle.fulfill() }
+            wait(for: [restoredIdle], timeout: 6)
+            XCTAssertTrue(close.isHittable)
             XCTAssertEqual(system.frame, before)
             close.press()
         }
+    }
+    func testMovingFromPhotoToVideoKeepsViewerButtonsVisible() {
+        let app = login()
+        setVideoAutoplay(app, enabled: true)
+        fixture("__video"); openServerPhotoLibrary(app)
+        app.buttons["Native photo 0.png"].firstMatch.press()
+        let photo = app.images["viewer-image"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        photo.swipeLeft()
+        let system = app.otherElements["native-system-video-player"].firstMatch
+        XCTAssertTrue(system.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Video ready"), object: app.otherElements["compact-video-player"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        let idle = expectation(description: "No tap after moving to the video")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { idle.fulfill() }
+        wait(for: [idle], timeout: 6)
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["Share original"].firstMatch.isHittable)
+        XCTAssertTrue(app.collectionViews["photo-viewer-filmstrip"].isHittable)
+        let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Video transition keeps viewer buttons visible"; proof.lifetime = .keepAlways; add(proof)
     }
     private func verifyFullHeightPortrait(_ app: XCUIApplication) {
         let photo = app.images["viewer-image"].firstMatch

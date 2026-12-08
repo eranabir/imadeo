@@ -41,8 +41,8 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         image.backgroundColor = LibraryTheme.surface
         caption.font = .preferredFont(forTextStyle: .body); caption.adjustsFontForContentSizeCategory = true
         caption.textColor = LibraryTheme.text; caption.numberOfLines = 2
-        indicator.tintColor = LibraryTheme.primary
-        spinner.color = LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        indicator.tintColor = NativeMediaViewerStyle.mediaBadgeTint
+        spinner.color = NativeMediaViewerStyle.mediaBadgeTint
         [image, caption, indicator, spinner].forEach { contentView.addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -76,8 +76,7 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         caption.text = name
         indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? NativeMediaViewerStyle.videoSymbol : "")
         indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp && !selecting ? 14 : NativeMediaViewerStyle.mediaBadgePointSize)
-        let showsVideoIcon = asset.mediaType == .video && !selected && !selecting && !backedUp
-        indicator.tintColor = (backedUp && !selecting) || showsVideoIcon ? NativeMediaViewerStyle.mediaBadgeTint : LibraryTheme.primary
+        indicator.tintColor = NativeMediaViewerStyle.mediaBadgeTint
         spinner.stopAnimating()
         indicator.isHidden = false
         accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"
@@ -94,7 +93,7 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         else {
             spinner.stopAnimating(); indicator.isHidden = false
             indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 14)
-            indicator.tintColor = LibraryTheme.onPrimary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+            indicator.tintColor = NativeMediaViewerStyle.mediaBadgeTint
             indicator.image = UIImage(systemName: state == "Backed up" ? "checkmark.icloud.fill" : state.hasPrefix("Waiting") ? "clock" : "exclamationmark.icloud")
         }
     }

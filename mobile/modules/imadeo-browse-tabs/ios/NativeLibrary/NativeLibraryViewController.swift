@@ -174,7 +174,7 @@ import PhotosUI
         guard let path, let id = data.itemIdentifier(for: path), let day = dayByID[id] else { dateBadge.isHidden = true; return }
         let ids = dayGroups[day] ?? []; badgeDay = day
         if dateBadge.configuration?.title != day { dateBadge.configuration?.title = day }
-        dateBadge.configuration?.image = selecting ? UIImage(systemName: ids.allSatisfy { selected.contains($0) } ? "checkmark.circle.fill" : "circle") : nil
+        dateBadge.configuration?.image = selecting ? UIImage(systemName: ids.allSatisfy { selected.contains($0) } ? "checkmark.circle.fill" : "circle")?.withTintColor(NativeMediaViewerStyle.mediaBadgeTint, renderingMode: .alwaysOriginal) : nil
         dateBadge.configuration?.imagePadding = 6
         dateBadge.accessibilityLabel = selecting ? "Select all photos from \(day)" : day
         dateBadge.isUserInteractionEnabled = selecting

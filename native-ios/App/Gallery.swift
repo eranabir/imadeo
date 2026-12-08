@@ -124,7 +124,7 @@ struct GalleryView: View {
                         if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
                     } label: {
                         HStack(spacing: 6) {
-                            if selecting { Image(systemName: day.items.allSatisfy { selected.contains($0.id) } ? "checkmark.circle.fill" : "circle") }
+                            if selecting { Image(systemName: day.items.allSatisfy { selected.contains($0.id) } ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: NativeMediaViewerStyle.mediaBadgeTint)) }
                             Text(displayDay(day.day))
                         }.font(.system(size: 13, weight: .bold)).padding(.horizontal, 13).padding(.vertical, 6).foregroundStyle(Color(uiColor: LibraryTheme.text)).viewerGlass(corner: LibraryTheme.radiusPill)
                     }.buttonStyle(.plain).allowsHitTesting(selecting).accessibilityLabel(selecting ? "Select all photos from " + displayDay(day.day) : displayDay(day.day)).accessibilityIdentifier("timeline-date-badge").padding(.leading, 16).padding(.top, 6)
@@ -190,7 +190,7 @@ struct GalleryView: View {
     }
     private func thumbnail(_ item: Item) -> some View {
         ServerThumbnail(path: "/assets/\(item.id)/thumbnail").allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
-            if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) }
+            if selecting { Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color(uiColor: NativeMediaViewerStyle.mediaBadgeTint)).padding(6) }
             else if item["type"].text == "VIDEO" { MediaTypeBadge() }
         }
     }

@@ -510,12 +510,12 @@ struct CollectionCard<Cover: View>: View {
                 HStack(spacing: 12) {
                     cover.frame(width: 48, height: 48).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
                     caption.frame(maxWidth: .infinity, alignment: .leading)
-                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: NativeMediaViewerStyle.mediaBadgeTint)) }
                 }.frame(height: 58)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     cover.frame(height: 96).clipped().clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm))
-                        .overlay(alignment: .topTrailing) { if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: LibraryTheme.primary)).padding(6) } }
+                        .overlay(alignment: .topTrailing) { if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(uiColor: NativeMediaViewerStyle.mediaBadgeTint)).padding(6) } }
                     caption
                 }.padding(12).frame(height: 184)
             }

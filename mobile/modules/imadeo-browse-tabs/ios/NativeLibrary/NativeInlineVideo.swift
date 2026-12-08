@@ -3,7 +3,7 @@ import UIKit
 import AVKit
 
 /** AVKit owns video routing, playback controls and full-screen transitions. */
-@MainActor final class NativeInlineVideoController: UIViewController, AVPlayerViewControllerDelegate {
+@MainActor final class NativeInlineVideoController: UIViewController, AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate {
     private(set) var player: AVPlayer?
     private(set) var isPresentingFullscreen = false
     private let playback = AVPlayerViewController()
@@ -11,9 +11,7 @@ import AVKit
     var onChromeHiddenChange: ((Bool) -> Void)?
     var onExternalPlaybackFailure: (() -> Void)?
     var onExternalPlaybackRequested: (() -> Void)?
-    private var controlsVisibilityTimer: Timer?
-    private var lastControlsHidden: Bool?
-    private var isVisible = false
+    private var chromeHidden = false
     private var pictureInPictureActive = false
     private var itemObservation: NSKeyValueObservation?
     private var shareObservation: NSObjectProtocol?
@@ -21,10 +19,11 @@ import AVKit
     private var routeObservation: NSKeyValueObservation?
 #if DEBUG
     private var diagnostics: AirPlayDiagnostics?
+    private var readyObservation: NSKeyValueObservation?
 #endif
     init(player: AVPlayer, allowsRouting: Bool = true) { self.player = player; self.allowsRouting = allowsRouting; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { controlsVisibilityTimer?.invalidate(); if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) }; if let stopObservation { NotificationCenter.default.removeObserver(stopObservation) } }
+    deinit { if let shareObservation { NotificationCenter.default.removeObserver(shareObservation) }; if let stopObservation { NotificationCenter.default.removeObserver(stopObservation) } }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.accessibilityIdentifier = "compact-video-player"
@@ -32,7 +31,7 @@ import AVKit
         view.accessibilityValue = "Loading video"
 #endif
         view.backgroundColor = LibraryTheme.viewer
-        view.tintColor = LibraryTheme.primary
+        view.tintColor = NativeMediaViewerStyle.mediaBadgeTint
         playback.delegate = self
         playback.player = player
         playback.videoGravity = .resizeAspect
@@ -43,6 +42,16 @@ import AVKit
         playback.view.frame = view.bounds
         playback.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         playback.didMove(toParent: self)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(canvasTapped))
+        tap.delegate = self
+        tap.cancelsTouchesInView = false
+        playback.view.addGestureRecognizer(tap)
+#if DEBUG
+        readyObservation = playback.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] controller, _ in
+            guard controller.isReadyForDisplay else { return }
+            Task { @MainActor [weak self] in self?.view.accessibilityValue = "Video ready" }
+        }
+#endif
         shareObservation = NotificationCenter.default.addObserver(forName: NativeMediaAirPlayActivity.willBegin, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.player?.pause() }
         }
@@ -53,59 +62,29 @@ import AVKit
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        isVisible = true; startObservingControlsVisibility()
+        guard !isPresentingFullscreen, !pictureInPictureActive else { return }
+        chromeHidden = false
+        onChromeHiddenChange?(false)
     }
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        isVisible = false; stopObservingControlsVisibility()
+    @objc private func canvasTapped() {
+        guard !isPresentingFullscreen, !pictureInPictureActive else { return }
+        chromeHidden.toggle()
+        onChromeHiddenChange?(chromeHidden)
     }
-    private func startObservingControlsVisibility() {
-        guard isVisible, viewIfLoaded?.window != nil, !isPresentingFullscreen, !pictureInPictureActive else { return }
-        stopObservingControlsVisibility(); lastControlsHidden = nil
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.sampleControlsVisibility() }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard !isPresentingFullscreen, !pictureInPictureActive else { return false }
+        // Native playback buttons and sliders must keep their own actions.
+        var candidate = touch.view
+        while let view = candidate, view !== playback.view {
+            let traits = view.accessibilityTraits
+            if view is UIControl || (view.isAccessibilityElement && (traits.contains(.button) || traits.contains(.adjustable))) { return false }
+            candidate = view.superview
         }
-        controlsVisibilityTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        return true
     }
-    private func stopObservingControlsVisibility() {
-        controlsVisibilityTimer?.invalidate(); controlsVisibilityTimer = nil
-    }
-    private func sampleControlsVisibility() {
-        guard controlsVisibilityTimer != nil, isVisible, !isPresentingFullscreen, !pictureInPictureActive,
-              playback.isReadyForDisplay, let root = playback.viewIfLoaded, let window = root.window else { return }
-#if DEBUG
-        if view.accessibilityValue != "Video ready" { view.accessibilityValue = "Video ready" }
-#endif
-        // AVKit owns its gestures and transient controls. Read only public UIKit
-        // semantics so the surrounding viewer follows the controls actually shown.
-        let hidden = !hasVisibleControl(in: root, window: window)
-        guard lastControlsHidden != hidden else { return }
-        lastControlsHidden = hidden; onChromeHiddenChange?(hidden)
-    }
-    private func hasVisibleControl(in root: UIView, window: UIWindow) -> Bool {
-        var pending = root.subviews
-        while let candidate = pending.popLast() {
-            guard !candidate.isHidden, candidate.alpha > 0.01, candidate.isUserInteractionEnabled else { continue }
-            pending.append(contentsOf: candidate.subviews)
-            let traits = candidate.accessibilityTraits
-            guard candidate is UIControl || (candidate.isAccessibilityElement && (traits.contains(.button) || traits.contains(.adjustable))),
-                  candidate.bounds.width > 0, candidate.bounds.height > 0 else { continue }
-            var ancestor: UIView? = candidate
-            var opacity: CGFloat = 1
-            var visible = true
-            while let view = ancestor {
-                opacity *= view.alpha
-                if view.isHidden || opacity <= 0.01 || !view.isUserInteractionEnabled { visible = false; break }
-                if view === window { break }
-                ancestor = view.superview
-            }
-            guard visible else { continue }
-            let center = candidate.convert(CGPoint(x: candidate.bounds.midX, y: candidate.bounds.midY), to: window)
-            guard window.bounds.contains(center), let hit = window.hitTest(center, with: nil) else { continue }
-            if hit === candidate || hit.isDescendant(of: candidate) { return true }
-        }
-        return false
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        (other as? UITapGestureRecognizer).map { $0.numberOfTapsRequired > 1 } ?? false
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -131,7 +110,6 @@ import AVKit
 #endif
     }
     func stop() {
-        stopObservingControlsVisibility()
         player?.pause(); player?.allowsExternalPlayback = false
         player?.replaceCurrentItem(with: nil); playback.player = nil; player = nil
 #if DEBUG
@@ -150,7 +128,7 @@ import AVKit
         guard player !== next else { return }
         player?.pause()
         player = next
-        if isViewLoaded { playback.player = next; configurePlayback(); startObservingControlsVisibility() }
+        if isViewLoaded { playback.player = next; configurePlayback() }
     }
     static func configureAudioSession() {
         do {
@@ -184,27 +162,26 @@ import AVKit
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
         isPresentingFullscreen = true
-        stopObservingControlsVisibility()
         playback.additionalSafeAreaInsets = .zero
         coordinator.animate(alongsideTransition: nil) { [weak self] context in
             if context.isCancelled {
-                self?.isPresentingFullscreen = false; self?.view.setNeedsLayout(); self?.startObservingControlsVisibility()
+                self?.isPresentingFullscreen = false; self?.view.setNeedsLayout()
             }
         }
     }
     func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
-        pictureInPictureActive = true; stopObservingControlsVisibility()
+        pictureInPictureActive = true
     }
     func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
-        pictureInPictureActive = false; startObservingControlsVisibility()
+        pictureInPictureActive = false
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, failedToStartPictureInPictureWithError error: Error) {
-        pictureInPictureActive = false; startObservingControlsVisibility()
+        pictureInPictureActive = false
     }
     func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
         coordinator.animate(alongsideTransition: nil) { [weak self] context in
             if !context.isCancelled {
-                self?.isPresentingFullscreen = false; self?.view.setNeedsLayout(); self?.startObservingControlsVisibility()
+                self?.isPresentingFullscreen = false; self?.view.setNeedsLayout()
             }
         }
     }
