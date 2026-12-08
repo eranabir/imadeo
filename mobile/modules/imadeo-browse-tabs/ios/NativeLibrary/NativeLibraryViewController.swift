@@ -155,7 +155,9 @@ import PhotosUI
         navigationItem.rightBarButtonItems = actions
         header.setActions([])
         if selecting && !selected.isEmpty {
-            toolbarItems = [UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.shareSelected() }), .flexibleSpace(), UIBarButtonItem(systemItem: .trash, primaryAction: UIAction { [weak self] _ in self?.deleteSelected() })]
+            let remove = UIBarButtonItem(systemItem: .trash, primaryAction: UIAction(attributes: .destructive) { [weak self] _ in self?.deleteSelected() })
+            remove.tintColor = LibraryTheme.danger
+            toolbarItems = [UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.shareSelected() }), .flexibleSpace(), remove]
         } else { toolbarItems = nil }
         navigationController?.setToolbarHidden(toolbarItems == nil, animated: true)
         updateDateBadge()

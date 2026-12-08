@@ -32,7 +32,9 @@ import UIKit
     }
     static func item(_ symbol: String, _ label: String, _ action: UIAction) -> UIBarButtonItem {
         let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: action)
-        item.accessibilityLabel = label; return item
+        item.accessibilityLabel = label
+        if symbol == "trash" { item.tintColor = LibraryTheme.danger }
+        return item
     }
     static func installStopControl(on controller: UIViewController, active: Bool, stop: @escaping () -> Void) {
         var items = controller.navigationItem.rightBarButtonItems ?? []

@@ -151,7 +151,7 @@ struct DeviceView: View {
     let item: Item
     @State private var removing = false
     var body: some View { GalleryView(title: item.title, path: "/assets?deviceId=" + escaped(item.id))
-        .toolbar { Button("Remove device", systemImage: "trash") { removing = true } }
+        .toolbar { Button("Remove device", systemImage: "trash", role: .destructive) { removing = true } }
         .confirmationDialog("Remove this device library?", isPresented: $removing) { Button("Remove device", role: .destructive) { store.run {
             let isCurrent = item["clientId"].text == (try store.engine.deviceID())
             if isCurrent { store.automaticBackup = false; await store.engine.cancel() }

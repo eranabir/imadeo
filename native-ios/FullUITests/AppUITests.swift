@@ -24,10 +24,11 @@ final class AppUITests: XCTestCase {
         return app
     }
     private func openServerPhotoLibrary(_ app: XCUIApplication) {
-        app.buttons["Browse"].firstMatch.press()
-        app.buttons["browse-Devices"].press()
+        app.buttons["Browse"].firstMatch.tap()
+        let devices = app.buttons["browse-Devices"]
+        XCTAssertTrue(devices.waitForExistence(timeout: 5)); devices.tap()
         let device = app.staticTexts["Native device"].firstMatch
-        XCTAssertTrue(device.waitForExistence(timeout: 5)); device.press()
+        XCTAssertTrue(device.waitForExistence(timeout: 5)); device.tap()
     }
     func testUnifiedSearchHasNoModeTabsAndOpensMatchingItems() {
         let app = login()
@@ -179,7 +180,9 @@ final class AppUITests: XCTestCase {
             app.buttons["Photo actions"].press()
         }
         openActions()
-        XCTAssertEqual(app.buttons.matching(identifier: "Move to folder").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Move").count, 1)
+        XCTAssertTrue(app.buttons["Download"].exists)
+        for title in ["Move to folder", "Move to album", "Copy to album", "Save originals to Photos"] { XCTAssertFalse(app.buttons[title].exists) }
         for title in ["Archive", "Share originals", "Rotate", "Move to Trash"] { XCTAssertFalse(app.buttons[title].exists) }
         for title in ["Share with people", "Rename", "Delete"] { XCTAssertTrue(app.buttons[title].exists) }
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Clean selected photo actions"; proof.lifetime = .keepAlways; add(proof)
@@ -187,16 +190,16 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
         openActions()
         XCTAssertTrue(app.buttons["Remove from Favorites"].exists)
-        app.buttons["Move to folder"].press()
+        app.buttons["Move"].press()
         XCTAssertTrue(app.buttons["Native folder"].waitForExistence(timeout: 5))
-        app.buttons["Native folder"].press(); app.buttons["Choose"].press()
+        XCTAssertTrue(app.buttons["Native album"].exists)
+        let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = "One Move picker for folders and albums"; sheet.lifetime = .keepAlways; add(sheet)
+        app.buttons["Native folder"].press(); app.buttons["confirm-media-move"].press()
         XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
-        for action in ["Move to album", "Copy to album"] {
-            openActions(); app.buttons[action].press()
-            XCTAssertTrue(app.buttons["Native album"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.otherElements["settings-card-Albums"].exists)
-            let sheet = XCTAttachment(screenshot: app.screenshot()); sheet.name = action + " themed destination picker"; sheet.lifetime = .keepAlways; add(sheet)
-            app.buttons["Native album"].press(); app.buttons["Choose"].press()
+        for destination in ["Native folder / Nested folder", "Native album", "Root"] {
+            openActions(); app.buttons["Move"].press()
+            XCTAssertTrue(app.buttons[destination].waitForExistence(timeout: 5))
+            app.buttons[destination].press(); app.buttons["confirm-media-move"].press()
             XCTAssertTrue(app.buttons["Photo actions"].waitForNonExistence(timeout: 10))
         }
         let writes = Array(fixtureEvents().dropFirst(baseline)).filter { $0["method"] as? String == "PUT" }
@@ -206,9 +209,14 @@ final class AppUITests: XCTestCase {
         let folder = writes.first { $0["path"] as? String == "/api/folders/folder-a/assets" }
         XCTAssertEqual((folder?["body"] as? [String: Any])?["assetIds"] as? [String], ["native-0"])
         let albums = writes.filter { $0["path"] as? String == "/api/albums/album-a/assets" }
-        XCTAssertEqual(albums.count, 2)
-        XCTAssertEqual(albums.compactMap { ($0["body"] as? [String: Any])?["removeFromFolder"] as? Bool }, [true, false])
+        XCTAssertEqual(albums.count, 1)
+        XCTAssertEqual(albums.compactMap { ($0["body"] as? [String: Any])?["removeFromFolder"] as? Bool }, [true])
         XCTAssertTrue(albums.allSatisfy { ($0["body"] as? [String: Any])?["assetIds"] as? [String] == ["native-0"] })
+        let nested = writes.first { $0["path"] as? String == "/api/folders/folder-nested/assets" }
+        XCTAssertEqual((nested?["body"] as? [String: Any])?["assetIds"] as? [String], ["native-0"])
+        let root = writes.first { $0["path"] as? String == "/api/assets/bulk" && ($0["body"] as? [String: Any])?["folderId"] is NSNull }
+        XCTAssertEqual((root?["body"] as? [String: Any])?["ids"] as? [String], ["native-0"])
+
     }
     private func fixtureEvents() -> [[String: Any]] {
         let finished = expectation(description: "Read fixture requests")

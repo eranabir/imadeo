@@ -221,7 +221,7 @@ struct GallerySectionHeading: View {
             .accessibilityIdentifier("gallery-section-" + title.lowercased())
     }
 }
-private enum AssetPanel: String, Identifiable { case folder, album, share, subject, rename, details, vault; var id: String { rawValue } }
+private enum AssetPanel: String, Identifiable { case move, share, subject, rename, details, vault; var id: String { rawValue } }
 struct AssetActions: View {
     @EnvironmentObject var store: AppState
     let items: [Item]
@@ -229,7 +229,6 @@ struct AssetActions: View {
     var viewer = false
     var additionalActions: AnyView?
     @State private var panel: AssetPanel?
-    @State private var copy = false
     @State private var trash = false
     @State private var exporting = false
     @State private var activity: ActivityFiles?
@@ -237,12 +236,10 @@ struct AssetActions: View {
     var body: some View {
         Menu {
             Button(items.allSatisfy { $0["isFavorite"].flag } ? "Remove from Favorites" : "Add to Favorites", systemImage: "heart") { bulk(["isFavorite": .bool(!items.allSatisfy { $0["isFavorite"].flag })]) }
-            Button("Move to folder", systemImage: "folder") { panel = .folder }
-            Button("Move to album", systemImage: "rectangle.stack") { copy = false; panel = .album }
-            Button("Copy to album", systemImage: "plus.rectangle.on.rectangle") { copy = true; panel = .album }
+            Button("Move", systemImage: "folder") { panel = .move }
             Button("Share with people", systemImage: "person.2") { panel = .share }
             Button("Assign person or pet", systemImage: "person.crop.circle") { panel = .subject }
-            Button("Save originals to Photos", systemImage: "square.and.arrow.down") { export(save: true) }
+            Button("Download", systemImage: "square.and.arrow.down") { export(save: true) }
             Button(items.allSatisfy { $0["visibility"].text == "LOCKED" } ? "Unlock" : "Lock", systemImage: "lock") {
                 if store.vaultUnlocked { lockAssets() } else { panel = .vault }
             }
@@ -268,12 +265,18 @@ struct AssetActions: View {
         case .vault: NavigationStack { NativeVaultPrompt { lockAssets() } }
         case .details: NavigationStack { AssetDetails(item: items[0]) }
         case .rename: NativeEditForm(title: "Rename", fields: [.init("name", "Filename")], initial: ["name": items[0].title]) { values in _ = try await store.api.json("/assets/\(items[0].id)", method: "PUT", fields: ["originalFileName": .string(values["name"] ?? "")]) }
-        default: NativeItemPicker(kind: kind.rawValue, multiple: kind == .share, includeRoot: kind == .folder, title: kind == .folder ? "Move to folder" : kind == .album ? (copy ? "Copy to album" : "Move to album") : nil) { chosen in
-            switch kind {
-            case .folder:
-                if let id = chosen.first, !id.isEmpty { _ = try await store.api.json("/folders/\(id)/assets", method: "PUT", fields: ["assetIds": ids]) }
+        case .move: NativeMovePicker { destination in
+            switch destination {
+            case .folder(let id):
+                if let id { _ = try await store.api.json("/folders/\(id)/assets", method: "PUT", fields: ["assetIds": ids]) }
                 else { _ = try await store.api.json("/assets/bulk", method: "PUT", fields: ["ids": ids, "folderId": .null]) }
-            case .album: guard let id = chosen.first else { return }; _ = try await store.api.json("/albums/\(id)/assets", method: "PUT", fields: ["assetIds": ids, "removeFromFolder": .bool(!copy)])
+            case .album(let id):
+                _ = try await store.api.json("/albums/\(id)/assets", method: "PUT", fields: ["assetIds": ids, "removeFromFolder": .bool(true)])
+            }
+            store.libraryChanged()
+        }
+        default: NativeItemPicker(kind: kind.rawValue, multiple: kind == .share) { chosen in
+            switch kind {
             case .share: _ = try await store.api.json("/assets/share", method: "POST", fields: ["ids": ids, "userIds": .strings(chosen)])
             case .subject:
                 guard let id = chosen.first else { return }
@@ -295,6 +298,83 @@ struct AssetActions: View {
         }
     }
 }
+private enum MediaMoveDestination: Hashable {
+    case folder(String?)
+    case album(String)
+}
+
+private struct NativeMovePicker: View {
+    @EnvironmentObject private var store: AppState
+    @Environment(\.dismiss) private var dismiss
+    let save: (MediaMoveDestination) async throws -> Void
+    @State private var folders: [Item] = []
+    @State private var albums: [Item] = []
+    @State private var chosen: MediaMoveDestination?
+    @State private var search = ""
+    @State private var loading = true
+    @State private var busy = false
+    @State private var error: String?
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error { PageError(message: error) { Task { await load() } } }
+                if loading { ProgressView().frame(maxWidth: .infinity) }
+                Section("Folders") {
+                    if search.isEmpty || "Root".localizedCaseInsensitiveContains(search) { row(nil, destination: .folder(nil), kind: "folder") }
+                    ForEach(matches(folders)) { row($0, destination: .folder($0.id), kind: "folder") }
+                }
+                Section("Albums") {
+                    ForEach(matches(albums)) { row($0, destination: .album($0.id), kind: "album") }
+                    if !loading, matches(albums).isEmpty { Text(search.isEmpty ? "No albums" : "No matching albums").foregroundStyle(Color(uiColor: LibraryTheme.muted)) }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .imadeoPage().navigationTitle("Move")
+            .searchable(text: $search, prompt: "Search folders and albums")
+            .scrollDismissesKeyboard(.immediately)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Move") {
+                        guard let chosen else { return }
+                        busy = true
+                        Task {
+                            defer { busy = false }
+                            do { try await save(chosen); dismiss() }
+                            catch { self.error = error.localizedDescription }
+                        }
+                    }.disabled(chosen == nil || loading || busy).accessibilityIdentifier("confirm-media-move")
+                }
+            }
+            .task { await load() }
+            .disabled(busy)
+        }.tint(Color(uiColor: LibraryTheme.primary))
+    }
+    private func matches(_ values: [Item]) -> [Item] { values.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) } }
+    private func row(_ item: Item?, destination: MediaMoveDestination, kind: String) -> some View {
+        Button { chosen = destination } label: {
+            HStack(spacing: 12) {
+                if let item { ContainerCover(node: ContainerNode(item: item, kind: kind)).frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: LibraryTheme.radiusSm)) }
+                else { Image(systemName: "folder").frame(width: 48, height: 48).foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
+                Text(item?.title ?? "Root").foregroundStyle(Color(uiColor: LibraryTheme.text)).frame(maxWidth: .infinity, alignment: .leading)
+                if chosen == destination { Image(systemName: "checkmark").foregroundStyle(Color(uiColor: LibraryTheme.primary)) }
+            }.frame(minHeight: 56).contentShape(Rectangle())
+        }.buttonStyle(.plain).listRowBackground(Color(uiColor: LibraryTheme.surface)).accessibilityLabel(item?.title ?? "Root").accessibilityValue(chosen == destination ? "Selected" : "Not selected")
+    }
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let suffix = store.vaultUnlocked ? "?includeLocked=true" : ""
+            async let folderData = store.api.json("/folders/tree" + suffix)
+            async let albumData = store.api.json("/albums" + suffix)
+            let values = try await (folderData, albumData)
+            guard !Task.isCancelled else { return }
+            folders = flattenFolders(values.0.items); albums = values.1.items.map(Item.init); error = nil
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+}
+
 struct NativeItemPicker: View {
     @EnvironmentObject var store: AppState
     @Environment(\.dismiss) var dismiss

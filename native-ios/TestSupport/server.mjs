@@ -58,7 +58,7 @@ const server=http.createServer(async(req,res)=>{
   {city:'Jerusalem',country:'Israel',count:1,latitude:31.77,longitude:35.21,coverAssetId:'native-1'},
  ]);
  if(url.pathname.endsWith('/status'))return json({total:22680,indexed:22680,pending:0,processing:false});
- if(url.pathname==='/api/folders/tree')return json([folder]);
+ if(url.pathname==='/api/folders/tree')return json([{...folder,children:[{id:'folder-nested',name:'Nested folder',isLocked:false,assetCount:0}]}]);
  if(url.pathname==='/api/folders/root'||url.pathname.endsWith('/contents')){
   const page=Number(url.searchParams.get('page')??1),size=Number(url.searchParams.get('size')??60);return json({folder,folders:url.pathname==='/api/folders/root'?[folder,secondFolder]:[],albums:url.pathname==='/api/folders/root'?[album]:[],assets:Array.from({length:Math.min(size,2)},(_,i)=>asset(i)),pagination:{page,size,total:2,pages:1}})
  }
