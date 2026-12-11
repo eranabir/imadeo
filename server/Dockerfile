@@ -6,7 +6,9 @@
 
 # ---------------------------------------------------------------- dependencies
 
-FROM node:22-alpine AS deps
+# Keep all stages on the Alpine release that packages postgresql16-client.
+ARG NODE_IMAGE=node:22-alpine3.23
+FROM ${NODE_IMAGE} AS deps
 
 WORKDIR /src
 
@@ -32,7 +34,7 @@ RUN apk add --no-cache libc6-compat openssl \
 
 # --------------------------------------------------------------- server build
 
-FROM node:22-alpine AS build
+FROM ${NODE_IMAGE} AS build
 
 WORKDIR /src
 
@@ -57,7 +59,7 @@ RUN DATABASE_URL=postgresql://imadeo:imadeo@postgres:5432/imadeo yarn build
 
 # -------------------------------------------------------------------- runtime
 
-FROM node:22-alpine AS runtime
+FROM ${NODE_IMAGE} AS runtime
 
 WORKDIR /src/server
 
