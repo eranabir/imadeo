@@ -13,6 +13,7 @@ interface Props {
   selected?: Set<string>;
   /** Preferred row height in px; rows flex around it to fill the width exactly. */
   targetRowHeight?: number;
+  imageSize?: 'thumbnail' | 'preview';
   gap?: number;
   onOpen?: (asset: Asset) => void;
   onToggleSelect?: (asset: Asset) => void;
@@ -121,6 +122,7 @@ export function JustifiedGrid({
   assets,
   selected,
   targetRowHeight = 220,
+  imageSize = 'thumbnail',
   gap = 4,
   onOpen,
   onToggleSelect,
@@ -242,7 +244,7 @@ export function JustifiedGrid({
                 }}
               >
                 <RetryingImage
-                  src={mediaUrl(asset.id, 'thumbnail')}
+                  src={mediaUrl(asset.id, asset.type === 'IMAGE' ? imageSize : 'thumbnail')}
                   assetId={asset.id}
                   thumbnailReady={Boolean(asset.thumbnailPath)}
                   alt={asset.originalFileName}

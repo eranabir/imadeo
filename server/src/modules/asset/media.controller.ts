@@ -1,6 +1,6 @@
-import { Controller, Get, Header, Param, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import archiver from 'archiver';
+import type { Archiver, ArchiverOptions } from 'archiver';
 import type { Request, Response } from 'express';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -10,6 +10,11 @@ import { pipeline } from 'node:stream/promises';
 import type { AuthDto } from '../../common/auth.types';
 import { Auth, Authed } from '../../common/decorators';
 import { AssetService } from './asset.service';
+
+// Archiver 8 exposes a class while the published type definitions describe v6.
+const { ZipArchive } = require('archiver') as {
+  ZipArchive: new (options: ArchiverOptions) => Archiver;
+};
 
 const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
@@ -146,10 +151,7 @@ export class MediaController {
     @Res() res: Response,
   ) {
     const { path, asset } = await this.assetService.resolveMediaPath(auth, id, 'original');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(asset.originalFileName)}"`,
-    );
+    res.attachment(asset.originalFileName);
     return this.send(path, req, res, asset.originalFileName);
   }
 
@@ -162,17 +164,31 @@ export class MediaController {
     @Query('name') name: string | undefined,
     @Res() res: Response,
   ) {
-    const assetIds = (ids ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    return this.streamArchive(auth, ids, name, res);
+  }
 
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(name || 'imadeo')}.zip"`,
-    );
+  @Auth()
+  @Post('download/archive')
+  @ApiOperation({ summary: 'Stream an archive from a selection submitted as a form' })
+  async archiveSelection(
+    @Authed() auth: AuthDto,
+    @Body('ids') ids: string,
+    @Body('name') name: string | undefined,
+    @Res() res: Response,
+  ) {
+    return this.streamArchive(auth, ids, name, res);
+  }
+
+  private async streamArchive(auth: AuthDto, ids: unknown, name: unknown, res: Response) {
+    const assetIds = typeof ids === 'string'
+      ? [...new Set(ids.split(',').map((id) => id.trim()).filter(Boolean))]
+      : [];
+    const archiveName = typeof name === 'string' && name ? name : 'imadeo';
+    res.attachment(`${archiveName}.zip`);
 
     // No compression: photos and videos are already compressed, so store-only
     // saves a lot of CPU and lets the download start immediately.
-    const zip = archiver('zip', { zlib: { level: 0 }, store: true });
+    const zip = new ZipArchive({ store: true });
     zip.on('error', () => res.destroy());
     zip.pipe(res);
 

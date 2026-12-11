@@ -5,8 +5,45 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
-import { mimeFor, pipeMediaStream, thumbnailCacheControl } from './media.controller';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuthDto } from '../../common/auth.types';
+import type { AssetService } from './asset.service';
+import { MediaController, mimeFor, pipeMediaStream, thumbnailCacheControl } from './media.controller';
+
+it('streams selected originals in a downloadable ZIP', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'imadeo-archive-'));
+  try {
+    const path = join(directory, 'original');
+    const original = Buffer.from('original image bytes');
+    await writeFile(path, original);
+    const resolveMediaPath = vi.fn().mockResolvedValue({
+      path,
+      asset: { originalFileName: 'photo.jpg' },
+    });
+    const controller = new MediaController({ resolveMediaPath } as unknown as AssetService);
+    const stream = new PassThrough();
+    const attachment = vi.fn();
+    const response = Object.assign(stream, { attachment }) as unknown as Response;
+    const chunks: Buffer[] = [];
+    stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+    const finished = once(stream, 'finish');
+    const auth = {} as AuthDto;
+
+    await controller.archiveSelection(auth, 'first,second', 'My album', response);
+    await finished;
+
+    expect(attachment).toHaveBeenCalledWith('My album.zip');
+    expect(resolveMediaPath.mock.calls).toEqual([
+      [auth, 'first', 'original'],
+      [auth, 'second', 'original'],
+    ]);
+    const archive = Buffer.concat(chunks);
+    expect(archive.readUInt32LE(0)).toBe(0x04034b50);
+    expect(archive.includes(original)).toBe(true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 describe('mimeFor', () => {
   it('uses the uploaded filename when a stored original has no extension', () => {

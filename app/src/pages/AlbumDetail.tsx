@@ -4,6 +4,7 @@ import {
   ArrowUpNarrowWide,
   CheckCheck,
   ChevronRight,
+  Download,
   ImagePlus,
   LayoutGrid,
   List,
@@ -201,7 +202,7 @@ function AlbumPageContent({ rootMode }: { rootMode: 'browse' | 'albums' }) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {album.assetCount > 0 && (
               <>
                 <Select
@@ -277,6 +278,25 @@ function AlbumPageContent({ rootMode }: { rootMode: 'browse' | 'albums' }) {
                     ? 'Deselect all'
                     : 'Select all'}
               </Button>
+            )}
+
+            {selected.size > 0 && (
+              <form
+                action={selected.size === 1
+                  ? `/api/assets/${selected.values().next().value}/download`
+                  : '/api/assets/download/archive'}
+                method={selected.size === 1 ? 'get' : 'post'}
+              >
+                {selected.size > 1 && (
+                  <>
+                    <input type="hidden" name="ids" value={[...selected].join(',')} />
+                    <input type="hidden" name="name" value={album.name} />
+                  </>
+                )}
+                <Button type="submit" size="sm" icon={<Download size={14} />}>
+                  Download selected ({selected.size})
+                </Button>
+              </form>
             )}
 
             {selected.size > 0 && (
@@ -358,6 +378,7 @@ function AlbumPageContent({ rootMode }: { rootMode: 'browse' | 'albums' }) {
               assets={album.assets}
               selected={selected}
               targetRowHeight={user?.preferences.tileSize ?? 220}
+              imageSize="preview"
               onOpen={setViewing}
               onToggleSelect={toggle}
               onSelectRange={(a) => selectRange(a, album.assets)}
