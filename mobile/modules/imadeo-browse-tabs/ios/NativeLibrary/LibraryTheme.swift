@@ -20,6 +20,7 @@ public enum LibraryTheme {
     public static var viewer: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x000000) : color(0x000000) } }
     public static var onPrimary: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x04202e) : color(0xffffff) } }
     public static var chrome: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x141e24) : color(0xf3f7f9) } }
+    public static var overlay: UIColor { UIColor { $0.userInterfaceStyle == .dark ? color(0x000000).withAlphaComponent(0.45) : color(0x000000).withAlphaComponent(0.45) } }
     private static func color(_ rgb: UInt32) -> UIColor {
         UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }

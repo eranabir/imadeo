@@ -153,7 +153,7 @@ final class AppUITests: XCTestCase {
         grid.cells.element(boundBy: 0).press(forDuration: 0.7)
         grid.cells.element(boundBy: 1).press()
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
-        let selectionProof = XCTAttachment(screenshot: app.screenshot()); selectionProof.name = "White selected and unselected Library media badges"; selectionProof.lifetime = .keepAlways; add(selectionProof)
+        let selectionProof = XCTAttachment(screenshot: app.screenshot()); selectionProof.name = "Selected and unselected Library media badges"; selectionProof.lifetime = .keepAlways; add(selectionProof)
         app.buttons["Back up"].firstMatch.press()
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Backup"].exists)
@@ -718,9 +718,9 @@ final class AppUITests: XCTestCase {
         let wide = app.buttons["media-native-0"], tall = app.buttons["media-native-1"]
         XCTAssertTrue(wide.waitForExistence(timeout: 10)); XCTAssertTrue(tall.exists)
         let options = app.buttons["Photo options"].firstMatch
-        XCTAssertLessThanOrEqual(options.frame.maxX, app.scrollViews["server-photo-grid"].frame.maxX + 1, "Options must stay in the page header, outside the system rail")
-        XCTAssertLessThan(options.frame.maxY, wide.frame.minY)
         let menuFrame = options.frame
+        XCTAssertTrue(menuFrame.maxY <= wide.frame.minY || menuFrame.minX >= app.frame.maxX * 0.8,
+                      "The native menu should be above the grid or in the side rail")
         wide.press(forDuration: 0.7)
         wide.tap()
         XCTAssertEqual(options.frame.maxX, menuFrame.maxX, accuracy: 1)
@@ -730,15 +730,19 @@ final class AppUITests: XCTestCase {
             photo.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
             XCTAssertEqual(photo.value as? String, "Selected")
         }
-        XCTAssertFalse(app.buttons["Photo actions"].exists, "Selection actions must not add a second ellipsis in the system rail")
+        let actions = app.buttons["Photo actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        XCTAssertFalse(options.exists, "Selection actions must replace the options menu")
+        XCTAssertEqual(actions.frame.midX, menuFrame.midX, accuracy: 1)
+        XCTAssertEqual(actions.frame.midY, menuFrame.midY, accuracy: 1)
         let proof = XCTAttachment(screenshot: app.screenshot()); proof.name = "Landscape and portrait tiles selected within their square bounds"; proof.lifetime = .keepAlways; add(proof)
         wide.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         XCTAssertEqual(wide.value as? String, "Not selected"); XCTAssertEqual(tall.value as? String, "Selected")
         tall.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(tall.value as? String, "Not selected")
         XCTAssertFalse(app.buttons["Close"].exists, "Selection must not open the viewer")
-        wide.tap(); options.press()
-        XCTAssertTrue(app.buttons["Photo actions"].waitForExistence(timeout: 5))
+        wide.tap(); actions.press()
+        XCTAssertTrue(app.buttons["Move"].waitForExistence(timeout: 5))
     }
     func testServerHasVisibleEditActionAndCanBeSaved() {
         let app = login(); app.buttons["Settings"].firstMatch.press()
@@ -945,14 +949,30 @@ final class AppUITests: XCTestCase {
     func testLibrarySelectsByHoldingWithoutExtraControls() {
         let app = login()
         let grid = app.collectionViews["device-library-grid"]
-        XCTAssertTrue(grid.cells.firstMatch.waitForExistence(timeout: 10))
+        let first = grid.cells.firstMatch, second = grid.cells.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 10))
+        let gridTop = grid.frame.minY, photoTop = first.frame.minY
+        let done = app.buttons["Done selecting"]
+        XCTAssertFalse(done.exists)
         XCTAssertFalse(app.buttons["Select photos"].exists)
-        grid.cells.firstMatch.press(forDuration: 0.7)
-        XCTAssertTrue(app.buttons["Done selecting"].waitForExistence(timeout: 5))
-        XCTAssertEqual(grid.cells.firstMatch.value as? String, "Selected")
-        grid.cells.element(boundBy: 1).press()
+        first.press(forDuration: 0.7)
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let proof = XCTAttachment(screenshot: app.screenshot())
+        proof.name = "Library selection"; proof.lifetime = .keepAlways; add(proof)
+        XCTAssertEqual(grid.frame.minY, gridTop, accuracy: 1)
+        XCTAssertEqual(first.frame.minY, photoTop, accuracy: 1)
+        XCTAssertEqual(first.value as? String, "Selected")
+        XCTAssertEqual(second.value as? String, "Not selected")
+        second.press()
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
-        app.buttons["Done selecting"].press()
+        XCTAssertEqual(second.value as? String, "Selected")
+        first.press()
+        XCTAssertEqual(first.value as? String, "Not selected")
+        XCTAssertEqual(second.value as? String, "Selected")
+        done.press()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(grid.frame.minY, gridTop, accuracy: 1)
+        XCTAssertEqual(first.frame.minY, photoTop, accuracy: 1)
         app.buttons["Library options"].press()
         XCTAssertFalse(app.buttons["Show as list"].exists)
         XCTAssertFalse(app.buttons["Select photos"].exists)

@@ -3,6 +3,37 @@ import UIKit
 
 @MainActor protocol NativeAirPlayViewerHost: AnyObject { func setAirPlayActive(_ active: Bool); func stopAirPlay() }
 
+/** Photos keep the same contrast in both appearances. Cache both badges for UIKit and SwiftUI. */
+@MainActor enum PhotoSelectionBadge {
+    private static let appearance = UITraitCollection(userInterfaceStyle: .dark)
+    static let accent = LibraryTheme.primary.resolvedColor(with: appearance)
+    static let borderWidth: CGFloat = 3
+    private static let checked = makeImage(selected: true)
+    private static let empty = makeImage(selected: false)
+
+    static func image(selected: Bool) -> UIImage { selected ? checked : empty }
+
+    private static func makeImage(selected: Bool) -> UIImage {
+        let size = CGSize(width: 26, height: 26)
+        let bounds = CGRect(origin: .zero, size: size)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            // Leave one point of contrast outside the white ring on bright photos.
+            LibraryTheme.overlay.setFill()
+            UIBezierPath(ovalIn: bounds).fill()
+            let circle = UIBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
+            if selected { accent.setFill(); circle.fill() }
+            NativeMediaViewerStyle.mediaBadgeTint.setStroke()
+            circle.lineWidth = 2
+            circle.stroke()
+            guard selected else { return }
+            let configuration = UIImage.SymbolConfiguration(pointSize: 13, weight: .heavy)
+            guard let mark = UIImage(systemName: "checkmark", withConfiguration: configuration)?
+                .withTintColor(LibraryTheme.onPrimary.resolvedColor(with: appearance)) else { return }
+            mark.draw(at: CGPoint(x: (size.width - mark.size.width) / 2, y: (size.height - mark.size.height) / 2))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+}
+
 /** One native shell for device and server media, independent of its data source. */
 @MainActor enum NativeMediaViewerStyle {
     static let videoSymbol = "play.circle.fill"

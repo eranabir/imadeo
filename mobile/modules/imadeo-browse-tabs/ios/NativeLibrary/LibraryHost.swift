@@ -39,6 +39,7 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         super.init(frame: frame)
         image.contentMode = .scaleAspectFill; image.clipsToBounds = true
         image.backgroundColor = LibraryTheme.surface
+        image.layer.borderColor = PhotoSelectionBadge.accent.cgColor
         caption.font = .preferredFont(forTextStyle: .body); caption.adjustsFontForContentSizeCategory = true
         caption.textColor = LibraryTheme.text; caption.numberOfLines = 2
         indicator.tintColor = NativeMediaViewerStyle.mediaBadgeTint
@@ -74,12 +75,19 @@ public extension NativeLibraryHost { var backupStates: [String: String] { [:] };
         caption.isHidden = !list
         let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "Photo"
         caption.text = name
-        indicator.image = UIImage(systemName: selected ? "checkmark.circle.fill" : selecting ? "circle" : backedUp ? "checkmark.icloud.fill" : asset.mediaType == .video ? NativeMediaViewerStyle.videoSymbol : "")
-        indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp && !selecting ? 14 : NativeMediaViewerStyle.mediaBadgePointSize)
-        indicator.tintColor = NativeMediaViewerStyle.mediaBadgeTint
         spinner.stopAnimating()
         indicator.isHidden = false
-        accessibilityLabel = name; accessibilityTraits = [.button]; accessibilityValue = selected ? "Selected" : backedUp ? "Backed up" : "Not backed up"
+        accessibilityLabel = name; accessibilityTraits = [.button]
+        image.layer.borderWidth = selecting && selected ? PhotoSelectionBadge.borderWidth : 0
+        if selecting {
+            indicator.preferredSymbolConfiguration = nil
+            indicator.image = PhotoSelectionBadge.image(selected: selected)
+            accessibilityValue = selected ? "Selected" : "Not selected"
+        } else {
+            indicator.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: backedUp ? 14 : NativeMediaViewerStyle.mediaBadgePointSize)
+            indicator.image = backedUp ? UIImage(systemName: "checkmark.icloud.fill") : asset.mediaType == .video ? UIImage(systemName: NativeMediaViewerStyle.videoSymbol) : nil
+            accessibilityValue = backedUp ? "Backed up" : "Not backed up"
+        }
         let options = PHImageRequestOptions(); options.deliveryMode = .opportunistic; options.resizeMode = .fast; options.isNetworkAccessAllowed = true
         request = manager.requestImage(for: asset, targetSize: pixelSize, contentMode: .aspectFill, options: options) { [weak self] image, _ in
             guard self?.representedID == asset.localIdentifier else { return }

@@ -22,6 +22,13 @@ import PhotosUI
     private var observed = false
     private var lastWidth: CGFloat = 0
     private let header = LibraryPageHeader()
+    private lazy var doneButton = LibraryPageHeader.textButton("Done", label: "Done selecting", action: UIAction { [weak self] _ in
+        guard let self else { return }
+        self.selecting = false
+        self.selected.removeAll()
+        self.updateActions()
+        self.refreshCells()
+    })
     private let dateBadge = UIButton(type: .system)
     private var badgeDay: String?
     private var dayGroups: [String: [String]] = [:]
@@ -45,6 +52,7 @@ import PhotosUI
         collection.register(NativePhotoCell.self, forCellWithReuseIdentifier: NativePhotoCell.reuseID)
         collection.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(collection)
         header.accessibilityIdentifier = "library-page-header"; collection.accessibilityIdentifier = "device-library-grid"
+        header.setActions([doneButton])
         header.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(header)
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([header.leadingAnchor.constraint(equalTo: safe.leadingAnchor), header.trailingAnchor.constraint(equalTo: safe.trailingAnchor), header.topAnchor.constraint(equalTo: safe.topAnchor), header.heightAnchor.constraint(greaterThanOrEqualToConstant: 64), collection.leadingAnchor.constraint(equalTo: safe.leadingAnchor), collection.trailingAnchor.constraint(equalTo: safe.trailingAnchor), collection.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4), collection.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
@@ -138,7 +146,6 @@ import PhotosUI
         navigationItem.leftBarButtonItem = host.canDismiss ? UIBarButtonItem(title: "Close", primaryAction: UIAction { [weak self] _ in self?.host.dismissLibrary() }) : nil
         let sorts = LibrarySort.allCases.map { value in UIAction(title: value.title, image: UIImage(systemName: value == .date ? "calendar" : value == .name ? "textformat.abc" : "square.stack.3d.up"), state: sort == value ? .on : .off) { [weak self] _ in self?.sort = value; self?.reload() } }
         let order = UIAction(title: ascending ? "Descending" : "Ascending", image: UIImage(systemName: "arrow.up.arrow.down")) { [weak self] _ in guard let self else { return }; self.ascending.toggle(); self.reload() }
-        let select = UIAction(title: selecting ? "Done selecting" : "Select photos", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in guard let self else { return }; self.selecting.toggle(); self.selected.removeAll(); self.updateActions(); self.refreshCells() }
         var menu = sorts + [order]
         if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited {
             menu.append(UIAction(title: "Choose accessible photos") { [weak self] _ in if let self { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: self) } })
@@ -150,10 +157,8 @@ import PhotosUI
         let stop = UIBarButtonItem(title: "Stop backup", primaryAction: UIAction { [weak self] _ in
             Task { await self?.host.cancelBackup() }
         })
-        var actions = [options, backingUp ? stop : backup]
-        if selecting { actions.append(UIBarButtonItem(title: "Done", primaryAction: select)); actions.last?.accessibilityLabel = "Done selecting" }
-        navigationItem.rightBarButtonItems = actions
-        header.setActions([])
+        navigationItem.rightBarButtonItems = [options, backingUp ? stop : backup]
+        doneButton.isHidden = !selecting
         if selecting && !selected.isEmpty {
             let remove = UIBarButtonItem(systemItem: .trash, primaryAction: UIAction(attributes: .destructive) { [weak self] _ in self?.deleteSelected() })
             remove.tintColor = LibraryTheme.danger
@@ -176,7 +181,7 @@ import PhotosUI
         guard let path, let id = data.itemIdentifier(for: path), let day = dayByID[id] else { dateBadge.isHidden = true; return }
         let ids = dayGroups[day] ?? []; badgeDay = day
         if dateBadge.configuration?.title != day { dateBadge.configuration?.title = day }
-        dateBadge.configuration?.image = selecting ? UIImage(systemName: ids.allSatisfy { selected.contains($0) } ? "checkmark.circle.fill" : "circle")?.withTintColor(NativeMediaViewerStyle.mediaBadgeTint, renderingMode: .alwaysOriginal) : nil
+        dateBadge.configuration?.image = selecting ? PhotoSelectionBadge.image(selected: ids.allSatisfy { selected.contains($0) }) : nil
         dateBadge.configuration?.imagePadding = 6
         dateBadge.accessibilityLabel = selecting ? "Select all photos from \(day)" : day
         dateBadge.isUserInteractionEnabled = selecting
@@ -208,6 +213,7 @@ import PhotosUI
         updateActions(); refreshCells()
     }
     private func updateBackupCells() {
+        guard !selecting else { return }
         let states = host.backupStates
         for path in collection.indexPathsForVisibleItems {
             guard let id = data.itemIdentifier(for: path), let cell = collection.cellForItem(at: path) as? NativePhotoCell else { continue }
