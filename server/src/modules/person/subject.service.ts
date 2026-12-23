@@ -62,7 +62,7 @@ export class SubjectService {
       SELECT
         p.id, p.name, p."birthDate", p."thumbnailPath", p."updatedAt" AS "thumbnailUpdatedAt", p."isHidden", p."isFavorite",
         p.kind, p.species,
-        COUNT(f.id)::bigint AS "faceCount"
+        COUNT(DISTINCT a.id)::bigint AS "faceCount"
       FROM people p
       JOIN asset_faces f ON f."personId" = p.id AND f."deletedAt" IS NULL
       JOIN assets a ON a.id = f."assetId"
@@ -72,8 +72,8 @@ export class SubjectService {
         ${query.kind ? Prisma.sql`AND p.kind = ${query.kind}::"SubjectKind"` : Prisma.empty}
       GROUP BY p.id
       -- A named person is always worth showing, however few photos they have.
-      HAVING COUNT(f.id) >= ${minimum} OR p.name <> ''
-      ORDER BY p."isFavorite" DESC, (p.name <> '') DESC, COUNT(f.id) DESC
+      HAVING COUNT(DISTINCT a.id) >= ${minimum} OR p.name <> ''
+      ORDER BY p."isFavorite" DESC, (p.name <> '') DESC, COUNT(DISTINCT a.id) DESC
     `;
 
     return rows.map(({ faceCount, ...person }) => ({
@@ -86,29 +86,18 @@ export class SubjectService {
   async get(userId: string, personId: string) {
     const person = await this.prisma.person.findFirst({
       where: { id: personId, ownerId: userId },
-      include: {
-        _count: {
-          select: {
-            // A group can keep its historical detections after a photo goes to
-            // Trash. The detail header must count the same active photos as
-            // the grid, otherwise it says a dog has photos that are nowhere on
-            // the page and makes the grouping look corrupted.
-            faces: {
-              where: {
-                deletedAt: null,
-                asset: {
-                  ...mainLibraryAssetWhere(),
-                },
-              },
-            },
-          },
-        },
-      },
     });
     if (!person) throw new NotFoundException('Person not found');
 
-    const { _count, ...rest } = person;
-    return { ...rest, faceCount: _count.faces };
+    // Count the same items as the gallery, even if earlier scans or a manual
+    // merge left several detections for this subject in the same photo.
+    const faceCount = await this.prisma.asset.count({
+      where: {
+        ...mainLibraryAssetWhere(userId),
+        faces: { some: { personId, deletedAt: null } },
+      },
+    });
+    return { ...person, faceCount };
   }
 
   /** Every photo this person appears in. */

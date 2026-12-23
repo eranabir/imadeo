@@ -8,6 +8,7 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -269,6 +270,12 @@ export class PeopleAndPetsController {
   @ApiOperation({ summary: 'Forget several people or pet groupings. Media is untouched.' })
   removeMany(@AuthedUserId() userId: string, @Body() dto: SubjectIdsDto) {
     return this.subjects.removeMany(userId, dto.subjectIds);
+  }
+
+  @Get(':id/suggestion')
+  @ApiOperation({ summary: 'Find a named match for an unnamed group without merging it' })
+  suggestMatch(@AuthedUserId() userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.clustering.suggestMatch(userId, id);
   }
 
   @Get(':id/thumbnail.jpg')

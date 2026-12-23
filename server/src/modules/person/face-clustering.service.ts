@@ -17,6 +17,18 @@ interface Neighbour {
   distance: number;
 }
 
+/** Use independent reference photos. A near tie is too uncertain to suggest. */
+export function suggestedIdentity(neighbours: Neighbour[], threshold: number): string | null {
+  const matches = neighbours.filter((n) => n.personId && Number.isFinite(n.distance) &&
+    n.distance <= threshold).sort((a, b) => a.distance - b.distance);
+  const best = matches[0];
+  if (!best) return null;
+  const rival = matches.find((n) => n.personId !== best.personId);
+  if (rival && rival.distance - best.distance < threshold * 0.15) return null;
+  const references = new Set(matches.filter((n) => n.personId === best.personId).map((n) => n.assetId));
+  return references.size >= 2 ? best.personId : null;
+}
+
 interface HumanClusterDecision {
   personId: string | null;
   distance: number | null;
@@ -209,6 +221,7 @@ export class FaceClusteringService {
     kind: SubjectKind,
     deviceOnly: boolean,
     species: string | null = null,
+    namedForAsset?: string,
   ) {
     const vector = `[${embedding.join(',')}]`;
     const maxDistance =
@@ -231,25 +244,36 @@ export class FaceClusteringService {
           AND f."deletedAt" IS NULL
           AND f.embedding IS NOT NULL
           AND f.kind = ${kind}::"SubjectKind"
+          ${namedForAsset ? Prisma.sql`
+            AND a.id <> ${namedForAsset}::uuid
+            AND EXISTS (
+              SELECT 1 FROM people known
+              WHERE known.id = f."personId" AND known."ownerId" = a."ownerId"
+                AND known.kind = f.kind AND known.name <> '' AND NOT known."isHidden"
+            )
+          ` : Prisma.empty}
           ${kind === SubjectKind.PET
             ? Prisma.sql`
                 AND f.species = ${species}
-                AND (
-                  f."personId" IS NULL
-                  OR EXISTS (
-                    SELECT 1
-                    FROM people pet_group
-                    WHERE pet_group.id = f."personId"
-                      AND pet_group.species = ${species}
-                  )
+                AND EXISTS (
+                  SELECT 1
+                  FROM people pet_group
+                  WHERE pet_group.id = f."personId"
+                    AND pet_group."ownerId" = a."ownerId"
+                    AND pet_group.kind = f.kind
+                    AND pet_group.species = ${species}
                 )
               `
             : Prisma.empty}
           -- A face explicitly detached by the user is pinned with no person.
           -- It must not seed or extend another automatic group.
           AND (f."personId" IS NOT NULL OR f."isPinned" = false)
-        ORDER BY f.embedding <=> ${vector}::vector
-        LIMIT ${limit}
+        -- The shared approximate index can exhaust its candidates on other
+        -- species or unassigned crops. Rank pets and named rechecks exactly.
+        ${kind === SubjectKind.PET || namedForAsset ? Prisma.empty : Prisma.sql`
+          ORDER BY f.embedding <=> ${vector}::vector
+          LIMIT ${limit}
+        `}
       ), nearest_per_asset AS (
         -- Twenty similar frames from one video are one appearance, not twenty
         -- independent votes that can create a person by themselves.
@@ -262,7 +286,45 @@ export class FaceClusteringService {
       FROM nearest_per_asset
       WHERE distance <= ${maxDistance}
       ORDER BY distance
+      LIMIT ${limit}
     `;
+  }
+
+  /** Revisit older automatic groups against today's named examples without
+   * changing any assignment. Up to three distinct photos must agree. */
+  async suggestMatch(ownerId: string, personId: string): Promise<{ targetId: string | null }> {
+    const samples = await this.prisma.$queryRaw<{
+      assetId: string; embedding: string; kind: SubjectKind; species: string | null;
+    }[]>`
+      SELECT "assetId", embedding::text AS embedding, kind, species FROM (
+        SELECT DISTINCT ON (a.id) a.id AS "assetId", f.embedding, f.kind, f.species, f.score
+        FROM people p
+        JOIN asset_faces f ON f."personId" = p.id
+        JOIN assets a ON a.id = f."assetId" AND a."ownerId" = p."ownerId"
+        WHERE p.id = ${personId}::uuid AND p."ownerId" = ${ownerId}::uuid
+          AND p.name = '' AND NOT p."isHidden" AND f.kind = p.kind
+          AND f.species IS NOT DISTINCT FROM p.species
+          AND f."deletedAt" IS NULL AND f.embedding IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM asset_faces pinned WHERE pinned."personId" = p.id
+              AND pinned."deletedAt" IS NULL AND pinned."isPinned"
+          )
+          ${MAIN_LIBRARY_ASSET_SQL}
+        ORDER BY a.id, f.score DESC, f.id
+      ) samples ORDER BY score DESC, "assetId" LIMIT 3
+    `;
+    let targetId: string | null = null;
+    for (const sample of samples) {
+      const neighbours = await this.findNeighbours(
+        ownerId, this.parseVector(sample.embedding), sample.kind, false, sample.species, sample.assetId,
+      );
+      const match = suggestedIdentity(
+        neighbours, sample.kind === SubjectKind.PET ? this.petThreshold : this.threshold,
+      );
+      if (!match || (targetId && match !== targetId)) return { targetId: null };
+      targetId = match;
+    }
+    return { targetId };
   }
 
   /**
@@ -317,8 +379,16 @@ export class FaceClusteringService {
         // group without manufacturing hundreds of one-photo people meanwhile.
         if (decision.ambiguous || (!decision.personId && !decision.isCore)) continue;
 
+        // During a batch scan the nearest neighbours can all be unassigned.
+        // Before creating a new group, check named references independently.
+        // Only this detection can join an existing profile on the second pass.
+        let existingId = decision.personId;
+        if (!existingId && !asset.isDeviceOnly) {
+          const named = await this.findNeighbours(ownerId, embedding, face.kind, false, null, assetId);
+          existingId = suggestedIdentity(named, this.threshold);
+        }
         const personId =
-          decision.personId ??
+          existingId ??
           (
             await this.prisma.person.create({
               data: {
@@ -334,7 +404,7 @@ export class FaceClusteringService {
 
         // Existing identities receive only the face being evaluated. Bulk
         // assignment is safe solely while creating a new strict core.
-        const faceIds = decision.personId
+        const faceIds = existingId
           ? [face.id]
           : [...new Set([face.id, ...decision.unassignedFaceIds])];
         await this.prisma.assetFace.updateMany({

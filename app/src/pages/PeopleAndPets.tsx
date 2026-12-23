@@ -4,7 +4,7 @@ import { Check, Eye, EyeOff, Merge, PawPrint, Pencil, Star, Trash2, UserRound } 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../lib/api';
-import { Button, Chip, ConfirmDialog, EmptyState, Input, Menu, Progress, Tooltip } from '../ui';
+import { Button, Chip, ConfirmDialog, Dialog, EmptyState, Input, Menu, Progress, Tooltip } from '../ui';
 
 interface Subject {
   id: string;
@@ -18,6 +18,76 @@ interface Subject {
   kind: 'PERSON' | 'PET';
   /** "cat" or "dog" for pets, null for people. */
   species: string | null;
+}
+
+const portrait = (subject: Subject) =>
+  `/api/people-and-pets/${subject.id}/thumbnail.jpg?v=${encodeURIComponent(subject.thumbnailUpdatedAt)}`;
+
+function MatchSuggestion({ subject, subjects, onMerge }: {
+  subject: Subject;
+  subjects: Subject[];
+  onMerge: (targetId: string) => void;
+}) {
+  const holder = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [review, setReview] = useState(false);
+  useEffect(() => {
+    if (!holder.current) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(holder.current);
+    return () => observer.disconnect();
+  }, []);
+
+  // Check just the cards on screen, independently of the four-second scan poll.
+  const { data } = useQuery({
+    queryKey: ['subjects', 'suggestion', subject.id, subject.thumbnailUpdatedAt, subject.faceCount],
+    queryFn: async () => (await api.get<{ targetId: string | null }>(
+      `/people-and-pets/${subject.id}/suggestion`,
+    )).data,
+    enabled: visible,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const target = subjects.find((s) =>
+    s.id === data?.targetId && s.hasName && !s.isHidden && s.kind === subject.kind &&
+    s.species === subject.species,
+  );
+  return (
+    <div ref={holder} className="text-center">
+      {target && (
+        <>
+          <Button variant="ghost" size="sm" className="max-w-full text-primary" onClick={() => setReview(true)}>
+            <span className="truncate">Is this {target.name}?</span>
+          </Button>
+          <Dialog
+            open={review}
+            title={`Is this ${target.name}?`}
+            description={`Merging adds this group to ${target.name}. You can move individual photos back later.`}
+            onClose={() => setReview(false)}
+            footer={
+              <>
+                <Button onClick={() => setReview(false)}>Cancel</Button>
+                <Button variant="primary" onClick={() => {
+                  setReview(false);
+                  onMerge(target.id);
+                }}>Merge</Button>
+              </>
+            }
+          >
+            <div className="flex justify-evenly gap-4 text-center text-sm">
+              {[subject, target].map((item) => (
+                <div key={item.id} className="min-w-0">
+                  <img className="mx-auto mb-2 size-24 rounded-full object-cover" src={portrait(item)} alt="" />
+                  <p className="truncate">{item.name || 'This group'}</p>
+                  <p className="text-xs text-content-muted">{item.faceCount} {item.faceCount === 1 ? 'item' : 'items'}</p>
+                </div>
+              ))}
+            </div>
+          </Dialog>
+        </>
+      )}
+    </div>
+  );
 }
 
 interface FaceStatus {
@@ -399,7 +469,7 @@ export function PeopleAndPetsPage() {
                   >
                     {subject.thumbnailPath ? (
                       <img
-                        src={`/api/people-and-pets/${subject.id}/thumbnail.jpg?v=${encodeURIComponent(subject.thumbnailUpdatedAt)}`}
+                        src={portrait(subject)}
                         alt={subject.name || `Unnamed ${subject.kind === 'PET' ? 'pet' : 'person'}`}
                         loading="lazy"
                         draggable={false}
@@ -470,6 +540,13 @@ export function PeopleAndPetsPage() {
                   {subject.species ? `${subject.species} · ` : ''}
                   {subject.faceCount} {subject.faceCount === 1 ? 'item' : 'items'}
                 </span>
+                {!selecting && !subject.hasName && !subject.isHidden && editingId !== subject.id && (
+                  <MatchSuggestion
+                    subject={subject}
+                    subjects={subjects}
+                    onMerge={(targetId) => merge.mutate({ targetId, sourceIds: [subject.id] })}
+                  />
+                )}
 
                 {/* No hover buttons over the face. Renaming is the name itself,
                     and everything else lives in the right-click menu — badges

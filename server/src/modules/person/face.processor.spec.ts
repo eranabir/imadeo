@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  distinctFramePets,
   isHumanMisclassifiedAsPet,
   isUsablePhotoFace,
   isUsableVideoFace,
@@ -8,6 +9,41 @@ import {
   videoRecognitionTimestamps,
 } from './face.processor';
 import { SubjectKind } from '../../db';
+
+describe('distinctFramePets', () => {
+  const dog = (x1: number, y1: number, x2: number, y2: number, score: number, distance = 0) => ({
+    label: 'dog', boundingBox: { x1, y1, x2, y2 }, score,
+    embedding: [1 - distance, Math.sqrt(1 - (1 - distance) ** 2)],
+  });
+
+  it('keeps one whole dog when two partial detections overlap opposite ends of it', () => {
+    const whole = dog(2, 26, 103, 142, 0.54);
+    const left = dog(0, 38, 70, 142, 0.4, 0.083);
+    const right = dog(30, 28, 107, 112, 0.43, 0.057);
+    expect(distinctFramePets([left, right, whole], 0.12)).toEqual([whole]);
+  });
+
+  it('prefers the complete crop even if the partial crop scored slightly higher', () => {
+    const whole = dog(6, 26, 103, 142, 0.42);
+    expect(distinctFramePets([dog(9, 29, 64, 127, 0.45, 0.115), whole], 0.12)).toEqual([whole]);
+  });
+
+  it('requires a closer match for partially overlapping boxes', () => {
+    const whole = dog(2, 26, 102, 137, 0.53);
+    expect(distinctFramePets([whole, dog(1, 6, 98, 99, 0.46, 0.089)], 0.12)).toEqual([whole]);
+    expect(distinctFramePets([whole, dog(1, 6, 98, 99, 0.46, 0.11)], 0.12)).toHaveLength(2);
+  });
+
+  it('preserves separate animals even with similar appearance or overlapping boxes', () => {
+    const first = dog(0, 0, 100, 100, 0.94);
+    for (const second of [
+      dog(75, 0, 175, 100, 0.91), dog(10, 10, 30, 30, 0.9),
+      dog(1, 1, 99, 99, 0.81, 0.3), { ...first, label: 'cat' },
+    ]) {
+      expect(distinctFramePets([first, second], 0.12)).toHaveLength(2);
+    }
+  });
+});
 
 describe('videoRecognitionTimestamps', () => {
   it('samples ordinary videos near the start and at the configured interval', () => {

@@ -29,6 +29,20 @@ describe('SubjectService.list', () => {
 
     expect(result).toHaveLength(620);
     expect(sql).not.toContain('LIMIT');
+    expect(sql).toContain('COUNT(DISTINCT a.id)');
+  });
+
+  it('reports distinct gallery items instead of counting a repeated crop twice', async () => {
+    const count = vi.fn().mockResolvedValue(5);
+    const service = new SubjectService({
+      person: { findFirst: vi.fn().mockResolvedValue({ id: 'dog' }) },
+      asset: { count },
+    } as never, {} as never, {} as never, {} as never);
+    await expect(service.get('owner', 'dog')).resolves.toMatchObject({ faceCount: 5 });
+    expect(count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ ownerId: 'owner', deletedAt: null, isDeviceOnly: false,
+        faces: { some: { personId: 'dog', deletedAt: null } } }),
+    });
   });
 });
 

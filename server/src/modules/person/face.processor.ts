@@ -50,6 +50,42 @@ interface PhotoFaceQuality {
   minSize: number;
 }
 
+const petArea = ({ boundingBox: b }: DetectedPet) => (b.x2 - b.x1) * (b.y2 - b.y1);
+
+/**
+ * A detector can return a full animal and several partial crops. Their IoU
+ * can be low even when almost the entire smaller box lies inside the larger
+ * one. Require both containment and matching appearance within this frame.
+ */
+export function distinctFramePets(pets: DetectedPet[], maxDistance: number): DetectedPet[] {
+  if (pets.length < 2) return pets;
+  const kept: DetectedPet[] = [];
+  // Prefer a more complete crop when the scores are close.
+  const quality = (pet: DetectedPet) => pet.score * Math.sqrt(petArea(pet));
+  for (const pet of [...pets].sort((a, b) => quality(b) - quality(a))) {
+    const duplicate = kept.some((other) => {
+      if (pet.label !== other.label || pet.embedding.length !== other.embedding.length) return false;
+      const a = pet.boundingBox;
+      const b = other.boundingBox;
+      const intersection =
+        Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
+        Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+      // A small pet sitting in front of a large one can also be fully contained.
+      const coverage = intersection / Math.min(petArea(pet), petArea(other));
+      if (coverage < 0.75 || intersection < 0.4 * Math.max(petArea(pet), petArea(other))) {
+        return false;
+      }
+
+      // The pet model returns unit vectors, so the dot product is cosine similarity.
+      const similarity = pet.embedding.reduce((sum, x, i) => sum + x * other.embedding[i], 0);
+      // Less containment needs a closer visual match.
+      return 1 - similarity <= (coverage >= 0.9 ? maxDistance : maxDistance * 0.75);
+    });
+    if (!duplicate) kept.push(pet);
+  }
+  return kept;
+}
+
 /** NanoDet occasionally labels a person as a cat or dog. A strong YuNet face
  * centred in that box is better evidence that the object is actually human. */
 export function isHumanMisclassifiedAsPet(
@@ -528,6 +564,10 @@ export class FaceDetectionProcessor extends WorkerHost {
       humanFaces.push(face);
     }
 
+    const distinctPets = distinctFramePets(
+      pets,
+      this.config.get('machineLearning.petClusterDistance', { infer: true }),
+    );
     const detections: RecognitionDetection[] = [
       ...humanFaces.map((face) => ({
         kind: SubjectKind.PERSON,
@@ -539,7 +579,7 @@ export class FaceDetectionProcessor extends WorkerHost {
         imageHeight: result.imageHeight,
         sourceTimecodeMs: frame.timecodeMs,
       })),
-      ...pets.map((pet) => ({
+      ...distinctPets.map((pet) => ({
         kind: SubjectKind.PET,
         species: pet.label,
         boundingBox: pet.boundingBox,

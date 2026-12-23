@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SubjectKind } from '../../db';
-import { decideHumanCluster, FaceClusteringService } from './face-clustering.service';
+import { decideHumanCluster, FaceClusteringService, suggestedIdentity } from './face-clustering.service';
 
 const config = {
   get: vi.fn((key: string) => {
@@ -101,6 +101,50 @@ describe('decideHumanCluster', () => {
   });
 });
 
+describe('suggestions for older groups', () => {
+  const sample = (assetId: string) => ({
+    assetId, embedding: '[0,1]', kind: SubjectKind.PERSON, species: null,
+  });
+  const matches = (id: string) => [
+    neighbour('one', 0.31, id), neighbour('two', 0.33, id),
+  ];
+
+  it('requires independent examples and rejects close rivals', () => {
+    expect(suggestedIdentity(matches('a'), 0.45)).toBe('a');
+    expect(suggestedIdentity(matches('a'), 0.12)).toBeNull();
+    expect(suggestedIdentity([...matches('a'), neighbour('three', 0.34, 'b')], 0.45)).toBeNull();
+    expect(suggestedIdentity([
+      neighbour('one', 0.2, 'a', 'same'), neighbour('two', 0.21, 'a', 'same'),
+    ], 0.45)).toBeNull();
+  });
+
+  it('suggests an established profile only when the sampled photos agree, without writes', async () => {
+    const queryRaw = vi.fn().mockResolvedValueOnce([sample('one'), sample('two'), sample('three')])
+      .mockResolvedValue(matches('known'));
+    const service = new FaceClusteringService({ $queryRaw: queryRaw } as never, config as never);
+    await expect(service.suggestMatch('owner', 'old')).resolves.toEqual({ targetId: 'known' });
+    expect(queryRaw).toHaveBeenCalledTimes(4);
+    const sql = queryRaw.mock.calls[0][0].join(' ');
+    expect(sql).toContain('p."ownerId" =');
+    expect(sql).toContain('NOT p."isHidden"');
+    expect(sql).toContain('pinned."isPinned"');
+    expect(sql).toContain('DISTINCT ON (a.id)');
+    const scope = queryRaw.mock.calls[1].find((v: { strings?: string[] }) =>
+      v?.strings?.join(' ').includes('FROM people known'));
+    expect(scope.values).toContain('one');
+    expect(scope.strings.join(' ')).toContain('NOT known."isHidden"');
+  });
+
+  it('does not suggest a merge for a mixed or unsupported group', async () => {
+    for (const second of [matches('different'), []]) {
+      const queryRaw = vi.fn().mockResolvedValueOnce([sample('one'), sample('two')])
+        .mockResolvedValueOnce(matches('known')).mockResolvedValueOnce(second);
+      const service = new FaceClusteringService({ $queryRaw: queryRaw } as never, config as never);
+      await expect(service.suggestMatch('owner', 'old')).resolves.toEqual({ targetId: null });
+    }
+  });
+});
+
 describe('FaceClusteringService', () => {
   it('counts distinct media and excludes explicitly detached faces', async () => {
     const queryRaw = vi.fn().mockResolvedValue([
@@ -137,6 +181,7 @@ describe('FaceClusteringService', () => {
     const sql = Array.from(speciesFilter.strings).join(' ');
     expect(sql).toContain('f.species =');
     expect(sql).toContain('pet_group.species =');
+    expect(sql).not.toContain('f."personId" IS NULL');
     expect(speciesFilter.values).toEqual(['cat', 'cat']);
   });
 
@@ -178,6 +223,26 @@ describe('FaceClusteringService', () => {
         isPinned: false,
       },
       data: { personId: 'new-person' },
+    });
+  });
+
+  it('rechecks named references before seeding an unnamed group from a batch', async () => {
+    const embedding = JSON.stringify(Array(512).fill(0));
+    const prisma = {
+      asset: { findFirst: vi.fn().mockResolvedValue({ isDeviceOnly: false, visibility: 'TIMELINE' }) },
+      person: { create: vi.fn() },
+      assetFace: { updateMany: vi.fn() },
+      $queryRaw: vi.fn()
+        .mockResolvedValueOnce([{ id: 'candidate', embedding, kind: SubjectKind.PERSON }])
+        .mockResolvedValueOnce([neighbour('candidate', 0), neighbour('a', 0.3), neighbour('b', 0.31)])
+        .mockResolvedValueOnce([neighbour('ref1', 0.3, 'known'), neighbour('ref2', 0.32, 'known')]),
+    };
+    const service = new FaceClusteringService(prisma as never, config as never);
+    await expect(service.assignFacesForAsset('image', 'owner')).resolves.toEqual(['known']);
+    expect(prisma.person.create).not.toHaveBeenCalled();
+    expect(prisma.assetFace.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['candidate'] }, personId: null, isPinned: false },
+      data: { personId: 'known' },
     });
   });
 
