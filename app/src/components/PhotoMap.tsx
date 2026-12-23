@@ -1,8 +1,12 @@
 import * as maplibregl from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { frameOf, mapStyle } from '../lib/mapstyle';
 import { useTheme } from '../store/theme';
+
+// Vite must bundle the vector tile decoder alongside the main map module.
+maplibregl.setWorkerUrl(workerUrl);
 
 /** Below this the pins show only their count; above it, the place name too. */
 const LABEL_ZOOM = 5;
@@ -37,6 +41,7 @@ export function PhotoMap({
   const isDark = useTheme((state) => state.isDark);
   const holder = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
+  const darkStyle = useRef(isDark);
   const markers = useRef<maplibregl.Marker[]>([]);
   const labels = useRef<HTMLElement[]>([]);
   const framed = useRef(false);
@@ -44,6 +49,7 @@ export function PhotoMap({
   useEffect(() => {
     if (!holder.current || map.current) return;
 
+    darkStyle.current = isDark;
     map.current = new maplibregl.Map({
       container: holder.current,
       style: mapStyle(isDark),
@@ -70,6 +76,8 @@ export function PhotoMap({
   }, []);
 
   useEffect(() => {
+    if (darkStyle.current === isDark) return;
+    darkStyle.current = isDark;
     map.current?.setStyle(mapStyle(isDark));
   }, [isDark]);
 

@@ -1,14 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /**
-   * Where the map's tiles come from, as an `{z}/{x}/{y}` template.
-   *
-   * Unset, the map falls back to OpenStreetMap's own servers, which are run on
-   * donated hardware and whose policy does not permit application traffic at
-   * scale. Anyone running Imadeo for more than themselves should point this at
-   * their own tile server or a provider.
-   */
+  /** Optional raster XYZ template. External hosts also need to be allowed in nginx.conf. */
   readonly VITE_MAP_TILES?: string;
 }
 
